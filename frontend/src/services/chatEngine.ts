@@ -257,25 +257,147 @@ A seated rhythm reset works wonders without disrupting your current setup. I rec
   }
 
   // ---------------------------------------------------------
-  // 5. GREETING & CASUAL INTRO
+  // 5. CONVERSATIONAL PLEASANTRIES & NATURAL HUMAN RESPONSES
   // ---------------------------------------------------------
-  if (analysis.intent === 'greeting' || /^(hi|hello|hey|good morning|good afternoon|good evening|who are you|how are you|help)\b/.test(q)) {
+
+  // A. "How are you" / "How're you doing" / "How's it going" / "What's up"
+  if (
+    /\b(how are you|how('re| are) you doing|how('s| is) it going|how are things|how do you feel|how('s| is) your day|what('s| is) up|sup)\b/i.test(
+      q
+    )
+  ) {
     return {
       role: 'assistant',
-      content: `Hello ${userName}! 👋 I'm VYBE, your workplace wellness companion.
+      content: `I'm doing wonderful, thank you so much for asking, ${userName}! 😊 I'm feeling energized and ready to help you have a comfortable, healthy workday as a ${userRole}.
 
-I see you're logged in as a **${userRole}** (age ${userAge}). I'm here to listen to whatever you're experiencing during your workday and search for the most suitable, age-appropriate relief.
+How are you doing today? How are your neck, shoulders, and energy feeling right now?`,
+      suggested_actions: [
+        { label: "I'm doing well! (20s EyeCare)", action: 'start_eyecare' },
+        { label: 'A bit stiff (2m Desk Yoga)', action: 'start_deskyoga' },
+        { label: 'A bit stressed (1m Mind Reset)', action: 'start_mindreset' }
+      ],
+      source: 'rule_engine'
+    };
+  }
 
-Are you experiencing any physical discomfort or fatigue right now?
-• *"My lower back is killing me from sitting"*
-• *"My neck and shoulders have tight knots"*
-• *"My eyes are burning from staring at the screen"*
-• *"I'm stressed about a tight deadline"*
-• *"I feel completely exhausted and unfocused"*`,
+  // B. "Thank you" / "Thanks"
+  if (/\b(thank you|thanks|thank u|thx|appreciate it|much appreciated)\b/i.test(q)) {
+    return {
+      role: 'assistant',
+      content: `You're very welcome, ${userName}! 😊 It's always my pleasure to support you.
+
+Remember to take care of your posture and eyes throughout your work as a ${userRole}. I'm right here whenever your body needs another quick pause, stretch, or breathing reset!`,
+      suggested_actions: [
+        { label: 'Start 20s EyeCare', action: 'start_eyecare' },
+        { label: 'Drink Water (HydrateMate)', action: 'start_hydratemate' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // C. "Good morning"
+  if (/\bgood morning\b/i.test(q)) {
+    return {
+      role: 'assistant',
+      content: `Good morning, ${userName}! ☀️ I hope you had a restful night and are starting today with fresh energy.
+
+As you begin your workday as a ${userRole}, remember to keep a glass of water nearby and check your monitor height. How is your body feeling this morning?`,
+      suggested_actions: [
+        { label: '20s Morning EyeCare', action: 'start_eyecare' },
+        { label: '2m Posture Wake-up', action: 'start_deskyoga' },
+        { label: 'Drink Water (HydrateMate)', action: 'start_hydratemate' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // D. "Good afternoon"
+  if (/\bgood afternoon\b/i.test(q)) {
+    return {
+      role: 'assistant',
+      content: `Good afternoon, ${userName}! 🌤️ I hope your day has been going smoothly.
+
+The afternoon is typically when screen fatigue and sitting stiffness quietly set in for desk workers. How is your energy holding up? Would you like a quick optical rest or a gentle stretch?`,
+      suggested_actions: [
+        { label: '20s EyeCare', action: 'start_eyecare' },
+        { label: '2m Desk Yoga', action: 'start_deskyoga' },
+        { label: '5m Walk Break', action: 'start_walkbreak' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // E. "Good evening"
+  if (/\bgood evening\b/i.test(q)) {
+    return {
+      role: 'assistant',
+      content: `Good evening, ${userName}! 🌙 Wrapping up your tasks as a ${userRole} or taking a well-deserved break?
+
+Be sure to give your eyes and neck some rest away from bright monitors. How was your workday? Did your body get through it comfortably?`,
+      suggested_actions: [
+        { label: '1m Mind Reset', action: 'start_mindreset' },
+        { label: '2m Desk Yoga', action: 'start_deskyoga' },
+        { label: 'View Today\'s Journey', action: 'navigate_journey' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // F. "Who are you" / "What is your name" / "What do you do"
+  if (
+    /\b(who are you|what is your name|what('s| is) your name|what do you do|tell me about yourself|what can you do)\b/i.test(
+      q
+    )
+  ) {
+    return {
+      role: 'assistant',
+      content: `I'm VYBE! 🌿 Your personal AI workplace wellness companion.
+
+I'm designed specifically to look after your physical and mental health while you work as a **${userRole}** (age ${userAge}). You can talk to me just like a human: tell me if your neck is stiff, your lower back aches, your eyes burn, or you're feeling stressed, and I'll explain the biomechanical reason and guide you through quick, age-appropriate micro-resets.
+
+How can I help you feel better right now, ${userName}?`,
       suggested_actions: [
         { label: '20s EyeCare', action: 'start_eyecare' },
         { label: '2m Desk Yoga', action: 'start_deskyoga' },
         { label: '1m Mind Reset', action: 'start_mindreset' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // G. Positive status ("I'm doing good", "doing well", "feeling great", "all good")
+  if (
+    /\b((i'm|i am|doing|feeling)\s+(good|great|fine|well|awesome|okay|ok|alright)|all good)\b/i.test(
+      q
+    ) &&
+    !/\b(not|never|hardly|no)\b/i.test(q)
+  ) {
+    return {
+      role: 'assistant',
+      content: `That's fantastic to hear, ${userName}! 😊 I love hearing that you're feeling good.
+
+Maintaining that positive momentum during a busy ${userRole} workday is all about proactive micro-pauses. Remember to take periodic 20-second eye pauses and stay hydrated so you finish your day with just as much energy!
+
+Let me know whenever you want a quick stretch or pause.`,
+      suggested_actions: [
+        { label: '20s EyeCare Pause', action: 'start_eyecare' },
+        { label: 'Drink Water (HydrateMate)', action: 'start_hydratemate' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // H. Simple Greetings ("hi", "hello", "hey", "hey there", "nice to meet you")
+  if (/^(hi|hello|hey|hey there|greetings|nice to meet you)\b/i.test(q)) {
+    return {
+      role: 'assistant',
+      content: `Hello ${userName}! 👋 Great to see you!
+
+I see you're logged in as a **${userRole}** (age ${userAge}). How are you doing today? How is your body feeling—any tightness in your neck, lower back, or eyes, or are you feeling energized?`,
+      suggested_actions: [
+        { label: "I'm doing well!", action: 'start_eyecare' },
+        { label: 'Need a 2m stretch', action: 'start_deskyoga' },
+        { label: 'Need 1m breathing', action: 'start_mindreset' }
       ],
       source: 'rule_engine'
     };

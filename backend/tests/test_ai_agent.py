@@ -79,3 +79,44 @@ def test_chat_analyzes_login_details_and_age():
     assert "54" in res.content
     assert res.suggested_activity_id == "deskyoga"
     assert "biomechanically" in res.content.lower() or "lumbar" in res.content.lower()
+
+def test_chat_answers_how_are_you_pleasantly():
+    """Verify assistant answers 'how are you' like a natural human."""
+    req = ChatRequest(
+        user_id="user_prajakta",
+        message="hello how are you",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res = assistant.process_chat(req)
+    assert "Prajakta" in res.content
+    assert "doing wonderful" in res.content.lower() or "doing great" in res.content.lower()
+    assert "how are you" in res.content.lower()
+
+def test_chat_answers_thank_you_pleasantly():
+    """Verify assistant responds warmly to gratitude."""
+    req = ChatRequest(
+        user_id="user_prajakta",
+        message="thank you for your help!",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res = assistant.process_chat(req)
+    assert "Prajakta" in res.content
+    assert "welcome" in res.content.lower()
+
+def test_chat_answers_who_are_you():
+    """Verify assistant introduces itself naturally when asked who are you."""
+    req = ChatRequest(
+        user_id="user_prajakta",
+        message="who are you and what do you do?",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res = assistant.process_chat(req)
+    assert "VYBE" in res.content
+    assert "Prajakta" in res.content
+    assert "25" in res.content

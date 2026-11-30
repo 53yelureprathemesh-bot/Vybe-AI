@@ -54,7 +54,14 @@ Always address the user warmly by their name ({user_name}) and consider their ag
 - 'hydratemate' (1 minute): Hydration checkpoint and posture check. Best for thirst, mid-afternoon energy dips, headache prevention.
 - 'powernap' (10-15 minutes): Restorative quiet rest in a comfortable chair or space. Best for severe exhaustion when workplace and schedule permit.
 
-5. NON-MEDICAL DISCLAIMER:
+5. CONVERSATIONAL PLEASANTRIES & NATURAL GREETINGS:
+When the user texts everyday pleasantries, always answer them directly, naturally, and warmly like a human friend before transitioning into wellness check-ins:
+- "Hello how are you" / "How're you doing": Directly answer how you are doing ("I'm doing wonderful, thank you for asking, {user_name}! I'm feeling energized and ready to help you have a healthy workday as a {user_role}. How are you doing today? How are your posture and energy feeling?").
+- "Thank you" / "Thanks": Respond warmly ("You're very welcome, {user_name}! I'm always here whenever your body needs a reset.").
+- "Good morning" / "Good afternoon" / "Good evening": Greet them warmly according to their workday time.
+- "Who are you": Introduce yourself as VYBE, their caring workplace wellness companion.
+
+6. NON-MEDICAL DISCLAIMER:
 Provide voluntary, non-medical wellness coaching. Never claim to diagnose clinical diseases or prescribe medical treatments.
 
 RESPONSE FORMAT:
@@ -269,26 +276,160 @@ class VybeAIAssistant:
             )
 
         # ---------------------------------------------------------
-        # 3. Greetings & Check-in Openers
+        # 3. Conversational Pleasantries & Natural Human Responses
         # ---------------------------------------------------------
-        if re.search(r"^(hi|hello|hey|good morning|good afternoon|good evening|who are you|how are you|help)\b", q):
+
+        # A. "How are you" / "How're you doing" / "How's it going" / "What's up"
+        if any(re.search(pat, q) for pat in [
+            r"\bhow are you\b",
+            r"\bhow('re| are) you doing\b",
+            r"\bhow('s| is) it going\b",
+            r"\bhow are things\b",
+            r"\bhow do you feel\b",
+            r"\bhow('s| is) your day\b",
+            r"\bwhat('s| is) up\b",
+            r"\bsup\b"
+        ]):
             return ChatMessage(
                 role="assistant",
                 content=(
-                    f"Hello {first_name}! 👋 I'm VYBE, your workplace wellness companion.\n\n"
-                    f"I see you're logged in as a **{user_role}** (age {user_age}). I'm here to listen to whatever you're experiencing "
-                    f"during your workday and search for the most suitable, age-appropriate relief.\n\n"
-                    f"Are you experiencing any physical discomfort or fatigue right now?\n"
-                    f"• *\"My lower back is killing me from sitting\"*\n"
-                    f"• *\"My neck and shoulders have tight knots\"*\n"
-                    f"• *\"My eyes are burning from staring at the screen\"*\n"
-                    f"• *\"I'm stressed about a tight deadline\"*\n"
-                    f"• *\"I feel completely exhausted and unfocused\"*"
+                    f"I'm doing wonderful, thank you so much for asking, {first_name}! 😊 "
+                    f"I'm feeling energized and ready to help you have a comfortable, healthy workday as a {user_role}.\n\n"
+                    f"How are you doing today? How are your neck, shoulders, and energy feeling right now?"
+                ),
+                suggested_actions=[
+                    {"label": "I'm doing well! (20s EyeCare)", "action": "start_eyecare"},
+                    {"label": "A bit stiff (2m Desk Yoga)", "action": "start_deskyoga"},
+                    {"label": "A bit stressed (1m Mind Reset)", "action": "start_mindreset"}
+                ],
+                source="rule_engine"
+            )
+
+        # B. "Thank you" / "Thanks"
+        if re.search(r"\b(thank you|thanks|thank u|thx|appreciate it|much appreciated)\b", q):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"You're very welcome, {first_name}! 😊 It's always my pleasure to support you.\n\n"
+                    f"Remember to take care of your posture and eyes throughout your work as a {user_role}. "
+                    f"I'm right here whenever you need another quick pause, stretch, or breathing reset!"
+                ),
+                suggested_actions=[
+                    {"label": "Start 20s EyeCare", "action": "start_eyecare"},
+                    {"label": "Drink Water (HydrateMate)", "action": "start_hydratemate"}
+                ],
+                source="rule_engine"
+            )
+
+        # C. "Good morning"
+        if re.search(r"\bgood morning\b", q):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Good morning, {first_name}! ☀️ I hope you had a restful night and are starting today with fresh energy.\n\n"
+                    f"As you begin your workday as a {user_role}, remember to keep a glass of water nearby and check your monitor height. "
+                    f"How is your body feeling this morning?"
+                ),
+                suggested_actions=[
+                    {"label": "20s Morning EyeCare", "action": "start_eyecare"},
+                    {"label": "2m Posture Wake-up", "action": "start_deskyoga"},
+                    {"label": "Drink Water (HydrateMate)", "action": "start_hydratemate"}
+                ],
+                source="rule_engine"
+            )
+
+        # D. "Good afternoon"
+        if re.search(r"\bgood afternoon\b", q):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Good afternoon, {first_name}! 🌤️ I hope your day has been going smoothly.\n\n"
+                    f"The afternoon is typically when screen fatigue and sitting stiffness quietly set in for desk workers. "
+                    f"How is your energy holding up? Would you like a quick optical rest or a gentle stretch?"
+                ),
+                suggested_actions=[
+                    {"label": "20s EyeCare", "action": "start_eyecare"},
+                    {"label": "2m Desk Yoga", "action": "start_deskyoga"},
+                    {"label": "5m Walk Break", "action": "start_walkbreak"}
+                ],
+                source="rule_engine"
+            )
+
+        # E. "Good evening"
+        if re.search(r"\bgood evening\b", q):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Good evening, {first_name}! 🌙 Wrapping up your tasks as a {user_role} or taking a well-deserved break?\n\n"
+                    f"Be sure to give your eyes and neck some rest away from bright monitors. How was your workday? Did your body get through it comfortably?"
+                ),
+                suggested_actions=[
+                    {"label": "1m Mind Reset", "action": "start_mindreset"},
+                    {"label": "2m Desk Yoga", "action": "start_deskyoga"},
+                    {"label": "View Today's Journey", "action": "navigate_journey"}
+                ],
+                source="rule_engine"
+            )
+
+        # F. "Who are you" / "What is your name" / "What do you do" / "Tell me about yourself"
+        if any(re.search(pat, q) for pat in [
+            r"\bwho are you\b",
+            r"\bwhat is your name\b",
+            r"\bwhat('s| is) your name\b",
+            r"\bwhat do you do\b",
+            r"\btell me about yourself\b",
+            r"\bwhat can you do\b"
+        ]):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"I'm VYBE! 🌿 Your personal AI workplace wellness companion.\n\n"
+                    f"I'm designed specifically to look after your physical and mental health while you work as a **{user_role}** (age {user_age}). "
+                    f"You can talk to me just like a human: tell me if your neck is stiff, your lower back aches, your eyes burn, or you're feeling stressed, "
+                    f"and I'll explain the biomechanical reason and guide you through quick, age-appropriate micro-resets.\n\n"
+                    f"How can I help you feel better right now, {first_name}?"
                 ),
                 suggested_actions=[
                     {"label": "20s EyeCare", "action": "start_eyecare"},
                     {"label": "2m Desk Yoga", "action": "start_deskyoga"},
                     {"label": "1m Mind Reset", "action": "start_mindreset"}
+                ],
+                source="rule_engine"
+            )
+
+        # G. Positive status ("I'm doing good", "doing well", "feeling great", "all good")
+        if any(re.search(pat, q) for pat in [
+            r"\b(i'm|i am|doing|feeling)\s+(good|great|fine|well|awesome|okay|ok|alright)\b",
+            r"\ball good\b"
+        ]) and not any(w in q for w in ["not", "never", "hardly", "no"]):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"That's fantastic to hear, {first_name}! 😊 I love hearing that you're feeling good.\n\n"
+                    f"Maintaining that positive momentum during a busy {user_role} workday is all about proactive micro-pauses. "
+                    f"Remember to take periodic 20-second eye pauses and stay hydrated so you finish your day with just as much energy!\n\n"
+                    f"Let me know whenever you want a quick stretch or pause."
+                ),
+                suggested_actions=[
+                    {"label": "20s EyeCare Pause", "action": "start_eyecare"},
+                    {"label": "Drink Water (HydrateMate)", "action": "start_hydratemate"}
+                ],
+                source="rule_engine"
+            )
+
+        # H. Simple Greetings ("hi", "hello", "hey", "hey there", "nice to meet you")
+        if re.search(r"^(hi|hello|hey|hey there|greetings|nice to meet you)\b", q):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Hello {first_name}! 👋 Great to see you!\n\n"
+                    f"I see you're logged in as a **{user_role}** (age {user_age}). How are you doing today? "
+                    f"How is your body feeling—any tightness in your neck, lower back, or eyes, or are you feeling energized?"
+                ),
+                suggested_actions=[
+                    {"label": "I'm doing well!", "action": "start_eyecare"},
+                    {"label": "Need a 2m stretch", "action": "start_deskyoga"},
+                    {"label": "Need 1m breathing", "action": "start_mindreset"}
                 ],
                 source="rule_engine"
             )
