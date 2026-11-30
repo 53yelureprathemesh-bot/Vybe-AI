@@ -129,24 +129,233 @@ export function generateChatResponse(
   }
 
   // ---------------------------------------------------------
-  // 1. RULE: Strict Wellness Guardrail (Redirect Non-Wellness)
+  // 0. RED-FLAG SYMPTOM & MEDICAL SAFETY CHECK (Rule 12 & 13)
   // ---------------------------------------------------------
-  const isCoding = /(\b(write|create|debug|fix|build|generate|explain)\s+([a-z0-9_-]+\s+)*(code|python|react|javascript|js|ts|html|css|sql|function|api|script|program|app|endpoint)\b)|(\b(python|react|javascript|coding|programming)\s+(code|script|app|function)\b)|(\b(def|class|const|let|import|var)\s+[a-zA-Z0-9_]+\s*(\(|:|=))|(\b(syntax error|nullpointer|npm install|git push|git commit|regex|quicksort|algorithm|leetcode)\b)|(\b(how to code|how to build an app|machine learning model)\b)/i.test(q);
-  const isGeneral = /(\b(who is the president|who won the|capital of|tell me a joke|weather in|stock price|cryptocurrency|bitcoin)\b)|(\b(recipe for|movie recommendation|solve this math|calculate\s+\d+)\b)/i.test(q);
-  const hasWellnessSignal = /\b(stretch|pain|hurt|strain|tired|eye|eyes|neck|back|wrist|wrists|stress|break|walk|water|hydrate|posture|sit|sitting|seated|ergonomic|relax|calm|breath|breathing|fatigue|sleep|wellness|health|body|ache|sore)\b/i.test(q);
-
-  if ((isCoding || isGeneral) && !hasWellnessSignal) {
+  const hasRedFlag = /\b(chest pain|chest pressure|heart attack|crushing chest|can't breathe|cannot breathe|severe shortness of breath|gasping for air|struggling to breathe|passed out|fainted|fainting|blacked out|loss of consciousness|worst headache of my life|thunderclap headache|sudden explosive headache|sudden numbness|numbness on one side|facial droop|slurred speech|can't speak|difficulty speaking|sudden vision loss|sudden blindness|lost my vision|severe dizziness and vomiting|uncontrolled bleeding)\b/i.test(
+    q
+  );
+  if (hasRedFlag) {
     return {
       role: 'assistant',
-      content: `Hello ${userName}! 👋 I'm VYBE, your dedicated workplace wellness coach.
+      content: `⚠️ **Urgent Safety Alert for ${userName}**:
 
-While I specialize exclusively in your physical comfort, desk posture, eye health, stress relief, and workday energy as a ${userRole}, I don't handle general technical programming or off-topic queries.
+That combination of symptoms can be serious and requires prompt professional medical evaluation. Please stop all physical activity immediately and sit or recline safely in a comfortable position.
 
-I'm right here whenever your body needs a pause. How is your neck, lower back, or screen fatigue feeling right now, ${userName}?`,
+If you are experiencing severe chest discomfort, sudden numbness, difficulty speaking, fainting, or sudden vision loss, please seek urgent emergency medical care or contact your local emergency services (such as 911 / 112 / 108) immediately, or ask someone nearby to assist you right now.
+
+Your health and safety come first—do not attempt any exercise, workout, or stretching right now.`,
       suggested_actions: [
-        { label: '20s EyeCare', action: 'start_eyecare' },
-        { label: '2m Desk Yoga', action: 'start_deskyoga' },
-        { label: '1m Mind Reset', action: 'start_mindreset' }
+        { label: 'Seek Urgent Medical Attention', action: 'navigate_journey' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // ---------------------------------------------------------
+  // 1. PAIN RULE & INJURY SAFETY (Rule 10)
+  // ---------------------------------------------------------
+  if (
+    /\b(sharp pain|hurts when i|causes pain|pain during exercise|pain when stretching|push through the pain|should i push through|hurting a lot|knee hurts when|shoulder hurts when|back is shooting pain)\b/i.test(
+      q
+    )
+  ) {
+    return {
+      role: 'assistant',
+      content: `Please pause right there, ${userName}. **The Pain Rule**: If any movement or stretch causes sharp, shooting, or worsening pain, you should STOP or modify it immediately.
+
+Never attempt to 'push through' sharp joint or nerve pain. While mild muscular effort or gentle release is normal, pain is your body's signal to protect itself from injury.
+
+💡 **Safe Next Step**:
+1. Stop the aggravating movement immediately.
+2. Rest in a neutral, supported position.
+3. If the pain is sharp, swollen, or does not settle with rest, please have it evaluated by a doctor or physiotherapist.
+
+Would you prefer a completely zero-movement breathing exercise like **Mind Reset (1m)** or resting with **HydrateMate**?`,
+      suggested_activity_id: 'mindreset',
+      suggested_actions: [
+        { label: '1m Mind Reset (Zero Movement)', action: 'start_mindreset' },
+        { label: 'Drink Water (HydrateMate)', action: 'start_hydratemate' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // ---------------------------------------------------------
+  // 2. CASUAL CONVERSATION & SLANG (Rule 16)
+  // ---------------------------------------------------------
+  if (
+    /\b(hey bro|sup bro|what('s| is) up bro|yo bro|hey dude|what are you doing)\b/i.test(
+      q
+    )
+  ) {
+    return {
+      role: 'assistant',
+      content: `I'm right here 😄 Ready to help! What's going on, ${userName}?`,
+      suggested_actions: [
+        { label: 'Just saying hi!', action: 'start_eyecare' },
+        { label: 'Feeling stiff (2m Desk Yoga)', action: 'start_deskyoga' },
+        { label: 'Need a break (1m Mind Reset)', action: 'start_mindreset' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  if (
+    /\b(feeling lazy|feel lazy|too lazy|don't feel like working out|no energy today|lazy today)\b/i.test(
+      q
+    )
+  ) {
+    return {
+      role: 'assistant',
+      content: `Happens to everyone 😄 Let's definitely not make it a huge or tiring workout! On low-energy days as a ${userRole}, even a super-easy 1-minute breathing pause or looking out the window for 20 seconds resets your cognitive rhythm without breaking any sweat.
+
+Want to do a super-easy 1-minute Mind Reset or just relax your eyes?`,
+      suggested_activity_id: 'mindreset',
+      suggested_actions: [
+        { label: 'Easy 1m Mind Reset', action: 'start_mindreset' },
+        { label: '20s Zero-Effort EyeCare', action: 'start_eyecare' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // ---------------------------------------------------------
+  // 3. HINDI / HINGLISH SUPPORT (Rule 25)
+  // ---------------------------------------------------------
+  if (
+    /\b(kaisa hai|kaise ho|kya chal raha|kya kar rahe|kya haal hai|kaisa chal raha|bohot thak gaya|thak gaya hu|thakan ho rahi|neend aa rahi|kamar dard|peeth dard|gardan dard|sar dard|aankhein dukh|man nahi kar raha|aaj aalas aa raha|kuch easy batao)\b/i.test(
+      q
+    )
+  ) {
+    if (/\b(kaisa hai|kaise ho|kya chal raha|kya haal|kya kar rahe)\b/i.test(q)) {
+      return {
+        role: 'assistant',
+        content: `Bas badhiya, ${userName}! Main ekdum mast hu 😄 Aap batao, kaam kaisa chal raha hai?
+
+Ek ${userRole} ke roop mein lambe time tak baithne se thakan ho sakti hai. Aapki body aur posture kaisa feel ho raha hai abhi?`,
+        suggested_actions: [
+          { label: '20s EyeCare Karo', action: 'start_eyecare' },
+          { label: '2m Desk Yoga Karo', action: 'start_deskyoga' },
+          { label: '1m Mind Reset', action: 'start_mindreset' }
+        ],
+        source: 'rule_engine'
+      };
+    }
+    if (/\b(kamar dard|peeth dard|back pain)\b/i.test(q)) {
+      return {
+        role: 'assistant',
+        content: `Arey, kamar mein dard ho raha hai? Main samajh sakta hu, ${userName}. Kursi par lagataar baithne se hip flexors tight ho jaate hain aur lower back par compressive load badhta hai.
+
+💡 **Simple Tareeka**:
+Chair par seedhe baithiye aur halka sa pelvic stretch aur spinal lengthening kijiye (Desk Yoga - 2 min). Uske baad 5 minute walk karne se kaafi aaram milega.
+
+Dhayan rahe, koi bhi sharp ya dard dene wala movement na karein!`,
+        suggested_activity_id: 'deskyoga',
+        suggested_actions: [
+          { label: '2m Desk Yoga Shuru Karein', action: 'start_deskyoga' },
+          { label: '5m Walk Break', action: 'start_walkbreak' }
+        ],
+        source: 'rule_engine'
+      };
+    }
+    if (/\b(thak gaya|neend|energy kam|aalas)\b/i.test(q)) {
+      return {
+        role: 'assistant',
+        content: `Koi baat nahi, ${userName}! Aalas ya thakan aana normal hai 😄
+
+Zyada heavy exercise nahi karenge. Bas 1 glass thanda paani peeyiye (HydrateMate) aur 1 minute ka shaant Mind Reset breathing pause lijiye. Dimaag ekdum fresh ho jaayega!`,
+        suggested_activity_id: 'mindreset',
+        suggested_actions: [
+          { label: '1m Mind Reset', action: 'start_mindreset' },
+          { label: 'Paani Peeyo (HydrateMate)', action: 'start_hydratemate' }
+        ],
+        source: 'rule_engine'
+      };
+    }
+  }
+
+  // ---------------------------------------------------------
+  // 4. HEADACHES & SCREEN DISCOMFORT (DO NOT JUMP TO EXERCISE - Rule 6 & 9)
+  // ---------------------------------------------------------
+  if (
+    /\b(headache|head hurts|head feels heavy|temples pounding|migraine|screen headache|head hurt)\b/i.test(
+      q
+    )
+  ) {
+    return {
+      role: 'assistant',
+      content: `That sounds uncomfortable, ${userName}. Long periods of screen use can sometimes contribute to eye strain, ciliary muscle fatigue, and tension headaches from holding your head in a static posture.
+
+💡 **Immediate Safe Steps (before any movement)**:
+• **Take a short screen break**: Turn away from all monitors and soften your gaze.
+• **20-20-20 visual rest**: Look at an object roughly 20 feet away to relax your eye focusing muscles.
+• **Hydrate**: Drink a full glass of cool water, as mild dehydration frequently triggers headaches.
+• **Adjust your display**: Check your screen brightness and reduce glare.
+
+🧘 **Gentle neck & shoulder movement**:
+1. Sit or stand comfortably with shoulders relaxed.
+2. Slowly roll your shoulders backward 8–10 times.
+3. Perform gentle neck movements only within your comfortable range (never force painful neck movement).
+4. Take a short, gentle walk.
+
+⚠️ *If the headache is severe, sudden ('worst headache of your life'), keeps getting worse, or comes with symptoms like weakness, confusion, vision loss, or difficulty speaking, seek medical care promptly rather than exercising.*
+
+How many hours have you been in front of your screen today, ${userName}?`,
+      suggested_activity_id: 'eyecare',
+      suggested_actions: [
+        { label: '20s EyeCare (Optical Rest)', action: 'start_eyecare' },
+        { label: 'Drink Water (HydrateMate)', action: 'start_hydratemate' },
+        { label: '2m Gentle Desk Yoga', action: 'start_deskyoga' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // ---------------------------------------------------------
+  // 5. "WHAT EXERCISE SHOULD I DO?" / "GIVE ME AN EXERCISE" (Rule 7, 8, 15)
+  // ---------------------------------------------------------
+  if (
+    /\b(what exercise should i do|give me an exercise|suggest an exercise|what should i do|give me a workout|suggest a workout|what workout)\b/i.test(
+      q
+    )
+  ) {
+    let recTitle = 'Desk Yoga & Active Spinal Elongation';
+    let recSteps =
+      '• Sit tall with feet flat.\n• Roll shoulders backward 8–10 times.\n• Interlace fingers overhead, breathe in, and gently lengthen your spine.\n• Extend arms forward and gently flex fingers up and down for 20 seconds.';
+    let recDur = '2 minutes';
+
+    if (userAge >= 50) {
+      recTitle = 'Gentle Supported Joint Mobility & Breathing';
+      recSteps =
+        '• Sit comfortably with back fully supported.\n• Slowly roll shoulders backward 5 times.\n• Gently tilt ear toward shoulder only within your pain-free range.\n• Take 3 slow, deep diaphragmatic breaths.';
+      recDur = '2 minutes';
+    } else if (userAge >= 30) {
+      recTitle = 'Ergonomic Posture Reset & Cervical Decompression';
+      recSteps =
+        '• Sit comfortably against your backrest.\n• Gently draw chin back (cervical retraction) without tilting head.\n• Slowly roll shoulders in smooth backward circles.\n• Squeeze shoulder blades gently for 5 seconds to open your chest.';
+      recDur = '2 minutes';
+    }
+
+    return {
+      role: 'assistant',
+      content: `Since you're working as a ${userRole} (age ${userAge}), let's keep this session safe, comfortable, and tailored to you.
+
+1. **Understanding your day**: Continuous computer work places static load on your neck, spine, and eyes.
+
+2. **Recommendation**: **${recTitle}**
+
+3. **How to do it**:
+${recSteps}
+
+4. **Duration**: ${recDur}
+
+5. **Safety**: Move only within your comfortable range. If any movement causes pain, stop immediately.
+
+How does that feel, ${userName}, or would you prefer a 5-minute walk break instead?`,
+      suggested_activity_id: 'deskyoga',
+      suggested_actions: [
+        { label: `Start ${recDur} Desk Yoga`, action: 'start_deskyoga' },
+        { label: '5m Walk Break Instead', action: 'start_walkbreak' }
       ],
       source: 'rule_engine'
     };
@@ -398,6 +607,30 @@ I see you're logged in as a **${userRole}** (age ${userAge}). How are you doing 
         { label: "I'm doing well!", action: 'start_eyecare' },
         { label: 'Need a 2m stretch', action: 'start_deskyoga' },
         { label: 'Need 1m breathing', action: 'start_mindreset' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // ---------------------------------------------------------
+  // STRICT WELLNESS GUARDRAIL (Redirect Technical Non-Wellness)
+  // ---------------------------------------------------------
+  const isCoding = /(\b(write|create|debug|fix|build|generate|explain)\s+([a-z0-9_-]+\s+)*(code|python|react|javascript|js|ts|html|css|sql|function|api|script|program|app|endpoint)\b)|(\b(python|react|javascript|coding|programming)\s+(code|script|app|function)\b)|(\b(def|class|const|let|import|var)\s+[a-zA-Z0-9_]+\s*(\(|:|=))|(\b(syntax error|nullpointer|npm install|git push|git commit|regex|quicksort|algorithm|leetcode)\b)|(\b(how to code|how to build an app|machine learning model)\b)/i.test(q);
+  const isGeneral = /(\b(who is the president|who won the|capital of|tell me a joke|weather in|stock price|cryptocurrency|bitcoin)\b)|(\b(recipe for|movie recommendation|solve this math|calculate\s+\d+)\b)/i.test(q);
+  const hasWellnessSignal = /\b(stretch|pain|hurt|strain|tired|eye|eyes|neck|back|wrist|wrists|stress|break|walk|water|hydrate|posture|sit|sitting|seated|ergonomic|relax|calm|breath|breathing|fatigue|sleep|wellness|health|body|ache|sore)\b/i.test(q);
+
+  if ((isCoding || isGeneral) && !hasWellnessSignal) {
+    return {
+      role: 'assistant',
+      content: `Hello ${userName}! 👋 I'm VYBE, your dedicated workplace wellness coach.
+
+While I specialize exclusively in your physical comfort, desk posture, eye health, stress relief, and workday energy as a ${userRole}, I don't handle general technical programming or off-topic queries.
+
+I'm right here whenever your body needs a pause. How is your neck, lower back, or screen fatigue feeling right now, ${userName}?`,
+      suggested_actions: [
+        { label: '20s EyeCare', action: 'start_eyecare' },
+        { label: '2m Desk Yoga', action: 'start_deskyoga' },
+        { label: '1m Mind Reset', action: 'start_mindreset' }
       ],
       source: 'rule_engine'
     };

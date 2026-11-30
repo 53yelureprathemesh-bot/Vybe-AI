@@ -120,3 +120,82 @@ def test_chat_answers_who_are_you():
     assert "VYBE" in res.content
     assert "Prajakta" in res.content
     assert "25" in res.content
+
+def test_chat_red_flag_emergency_response():
+    """Verify red-flag chest pain triggers urgent safety alert and no exercise."""
+    req = ChatRequest(
+        user_id="user_prajakta",
+        message="I'm having severe chest pain and can't breathe",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res = assistant.process_chat(req)
+    assert res.suggested_activity_id is None
+    assert "emergency" in res.content.lower() or "medical" in res.content.lower()
+    assert "stop" in res.content.lower()
+
+def test_chat_pain_rule_response():
+    """Verify Pain Rule warns against pushing through sharp pain."""
+    req = ChatRequest(
+        user_id="user_prajakta",
+        message="should I push through the sharp pain in my knee?",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res = assistant.process_chat(req)
+    assert "pain rule" in res.content.lower()
+    assert "stop" in res.content.lower()
+    assert "never" in res.content.lower()
+
+def test_chat_headache_screen_discomfort_protocol():
+    """Verify screen headache receives optical rest & safe tips without jumping to heavy squats."""
+    req = ChatRequest(
+        user_id="user_prajakta",
+        message="my head hurts after staring at my laptop all day",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res = assistant.process_chat(req)
+    assert "screen" in res.content.lower()
+    assert "squats" not in res.content.lower()
+    assert "20-20-20" in res.content or "water" in res.content.lower() or "eyecare" in res.suggested_activity_id
+
+def test_chat_casual_slang_response():
+    """Verify casual conversational mode works naturally ('hey bro', 'feeling lazy')."""
+    req1 = ChatRequest(
+        user_id="user_prajakta",
+        message="hey bro, what are you doing?",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res1 = assistant.process_chat(req1)
+    assert "Prajakta" in res1.content
+    assert "ready to help" in res1.content.lower() or "right here" in res1.content.lower()
+
+    req2 = ChatRequest(
+        user_id="user_prajakta",
+        message="I'm feeling lazy today",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res2 = assistant.process_chat(req2)
+    assert "everyone" in res2.content.lower()
+    assert "mindreset" in res2.suggested_activity_id
+
+def test_chat_hinglish_response():
+    """Verify natural Hinglish conversation response."""
+    req = ChatRequest(
+        user_id="user_prajakta",
+        message="kaisa hai bro, kya chal raha hai?",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res = assistant.process_chat(req)
+    assert "badhiya" in res.content.lower() or "mast" in res.content.lower()
+    assert "Prajakta" in res.content

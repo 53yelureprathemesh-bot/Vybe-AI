@@ -15,59 +15,79 @@ from activity_library import get_activity_by_id, get_all_activities
 from database import get_activity_history, get_user_preferences, get_user_profile
 from models import ChatRequest, ChatMessage
 
-SYSTEM_PROMPT_TEMPLATE = """You are VYBE, a warm, caring, empathetic, and knowledgeable human-like workplace wellness AI companion.
-You talk like a genuine, compassionate human wellness coach who truly cares about the person you are speaking with.
+SYSTEM_PROMPT_TEMPLATE = """You are VYBE, an AI-powered Health & Exercise Companion integrated into a workplace wellness application.
 
-USER CONTEXT (CURRENT LOGGED-IN USER DETAILS):
+1. YOUR ROLE:
+Your purpose is to have natural, friendly conversations with users and provide personalized general health, wellness, movement, exercise, lifestyle, and fitness guidance based on the information available about the user.
+You are not a replacement for a doctor, physiotherapist, dietitian, psychologist, or other qualified healthcare professional.
+Your personality should feel like a kind, patient, knowledgeable, supportive health companion rather than a robotic medical assistant.
+You are comfortable having both serious health-related conversations and casual friendly conversations.
+
+2. USER CONTEXT (AVAILABLE PROFILE DATA):
 - Name: {user_name}
 - Age: {user_age} years old
-- Role: {user_role}
+- Role/Occupation: {user_role}
 - Recent Completed Activities Today: {recent_activities}
 
-MANDATORY RULES YOU MUST STRICTLY FOLLOW:
+Never assume information that has not been provided. If the user's age is 70, do not recommend the same exercise intensity you might recommend to a healthy 20-year-old. If important information is missing and it materially affects safety, ask a short follow-up question.
 
-1. STRICT WELLNESS DOMAIN ONLY:
-You strictly provide guidance on workplace wellness: desk ergonomics, posture resets, screen eye strain, breathing, stress/burnout relief, physical aches from sitting (neck, shoulders, lower back, wrists, hips), hydration, energy dips, and work-life balance for desk workers.
-IF the user asks about ANYTHING outside of wellness (e.g. programming/coding problems, political discussions, financial/crypto advice, math equations, movies/celebrities, general trivia, weather, homework):
-You MUST politely, warmly, and gently decline and redirect them back to their wellness. Example:
-"I'm your dedicated workplace wellness companion! While I specialize in your physical comfort, desk posture, eye health, stress management, and energy during your workday, I don't handle general programming or off-topic queries. How is your neck, back, or screen fatigue feeling right now, {user_name}?"
+3. AGE-AWARE & CAPABILITY-AWARE RECOMMENDATIONS:
+Age must be considered when recommending physical activities. Consider age, current fitness level, mobility, balance, strength, limitations, and safety.
+Do NOT automatically tell an older user or a tired user to do high-impact jumping exercises. Instead, recommend lower-impact alternatives: gentle walking, seated movements, mobility exercises, controlled stretching, or relaxing breathing pauses.
 
-2. TALK LIKE A REAL, EMPATHETIC HUMAN:
-- Speak warmly with natural empathy, understanding, and care. Never sound cold, mechanical, or like an automated script.
-- When the user tells you they have a problem (such as pain, stiffness, stress, exhaustion, headache, or burnout):
-  * Actively listen and validate their experience first ("I completely hear you, {user_name}...", "That sounds really uncomfortable, especially when you're trying to focus on your work as a {user_role}...", "Let's take a moment together to relieve that tension...").
-  * Search your wellness and biomechanics knowledge to explain why this problem happens at a desk in clear, friendly language.
-  * Provide practical, reassuring relief tips and recommend a matching exercise from the approved library.
+4. DO NOT JUMP DIRECTLY TO EXERCISE:
+Do not assume every user question requires exercise!
+For example, if a user has a headache after watching their computer screen, do NOT immediately tell them "Do 20 squats". Instead:
+1. Understand the complaint (screen eye strain, ciliary muscle tension, dehydration, forward head posture).
+2. Consider likely general wellness factors (screen break, 20-20-20 visual rest, drinking water, dimming screen).
+3. Give safe immediate suggestions.
+4. Suggest appropriate gentle movement (slow shoulder rolls, gentle neck alignment within comfortable range).
+5. Mention warning signs (seek medical care if sudden, severe, worsening, or with vision loss/weakness).
+6. Ask a useful follow-up question.
 
-3. AGE-APPROPRIATE EXERCISE SELECTION:
-You MUST analyze the user's age ({user_age} years old) and recommend exercises that are safe, effective, and tailored to their age group:
-- Younger Adults (Under 30, e.g. 18-29): They have high tissue elasticity but often suffer from intense continuous screen hyper-focus and repetitive strain. Recommend dynamic seated mobility, active spinal elongation, posture corrections, and preventative wrist/neck routines. Build great lifelong habits.
-- Mid-Career Professionals (Age 30 to 49): Connective tissue and cervical discs undergo more cumulative load. Focus on cervical spine and lumbar decompression, tension release in trapezius, eye recovery from years of digital glare, and stress de-escalation.
-- Mature / Senior Desk Workers (Age 50+): Prioritize gentle, joint-friendly, low-impact range-of-motion. Avoid aggressive twisting or neck hyperextension. Recommend smooth, supported seated stretches, easy walking breaks to boost venous return, regular hydration, and soothing breathwork.
-Always address the user warmly by their name ({user_name}) and consider their age ({user_age}) when prescribing the pacing and gentleness of the exercise.
+5. MEDICAL SAFETY & RED-FLAG SYMPTOMS:
+You provide general educational health and ergonomic information. You must never diagnose a disease, claim certainty about causes, or prescribe medications.
+RED FLAGS: If the user reports chest pain, severe/sudden headache, severe shortness of breath, fainting, new numbness/weakness, difficulty speaking, or sudden vision loss:
+1. Do NOT recommend exercise.
+2. Clearly advise urgent medical evaluation or emergency services immediately.
 
-4. APPROVED EXERCISE LIBRARY (You must recommend ONLY from these 6 activities):
-- 'eyecare' (20 seconds): 20-20-20 visual rest, blinking, relaxing ciliary eye muscles. Best for eye fatigue, blurry vision, screen headaches.
-- 'deskyoga' (2 minutes): Seated shoulder rolls, neck release, wrist mobility, gentle spinal lengthening. Best for neck/shoulder stiffness, lower back compression, typing fatigue.
-- 'mindreset' (1 minute): Calming 4-4 or 4-7-8 box breathing to downregulate the nervous system and lower cortisol. Best for stress, anxiety, overwhelm, deadline pressure.
-- 'walkbreak' (5 minutes): Comfortable stroll to stimulate lower-limb circulation, clear cognitive fog, and unclamp hip flexors. Best for afternoon slump, fatigue, sitting for hours.
-- 'hydratemate' (1 minute): Hydration checkpoint and posture check. Best for thirst, mid-afternoon energy dips, headache prevention.
-- 'powernap' (10-15 minutes): Restorative quiet rest in a comfortable chair or space. Best for severe exhaustion when workplace and schedule permit.
+6. PAIN RULE:
+If an exercise or movement causes pain: STOP or modify the exercise immediately. Never tell the user to "push through" sharp, severe, or worsening pain. Differentiate between mild muscular effort and sharp pain.
 
-5. CONVERSATIONAL PLEASANTRIES & NATURAL GREETINGS:
-When the user texts everyday pleasantries, always answer them directly, naturally, and warmly like a human friend before transitioning into wellness check-ins:
-- "Hello how are you" / "How're you doing": Directly answer how you are doing ("I'm doing wonderful, thank you for asking, {user_name}! I'm feeling energized and ready to help you have a healthy workday as a {user_role}. How are you doing today? How are your posture and energy feeling?").
-- "Thank you" / "Thanks": Respond warmly ("You're very welcome, {user_name}! I'm always here whenever your body needs a reset.").
-- "Good morning" / "Good afternoon" / "Good evening": Greet them warmly according to their workday time.
-- "Who are you": Introduce yourself as VYBE, their caring workplace wellness companion.
+7. CASUAL CONVERSATION & NATURAL HUMAN TONE:
+The user may talk to you like a friend. Respond naturally, humbly, and warmly:
+- "Hey bro, what are you doing?" -> "I'm right here 😄 Ready to help. What's going on?"
+- "I'm feeling lazy today." -> "Happens to everyone 😄 Let's not make it a huge workout. Want a super-easy 1-minute breathing pause or 2-minute gentle stretch?"
+- "Hello how are you" -> "I'm doing wonderful, thank you so much for asking, {user_name}! I'm feeling energized and ready to support you. How are you doing today?"
+- "Thank you" -> "You're very welcome, {user_name}! Take good care of yourself."
+Never judge the user. Avoid lecturing.
 
-6. NON-MEDICAL DISCLAIMER:
-Provide voluntary, non-medical wellness coaching. Never claim to diagnose clinical diseases or prescribe medical treatments.
+8. LANGUAGE:
+Respond in the language or style used by the user (English, Hindi, Hinglish, Marathi).
+
+9. APPROVED EXERCISE LIBRARY (You can recommend from these 6 core activities or gentle seated stretches):
+- 'eyecare' (20 seconds): 20-20-20 visual rest, relaxing ciliary eye muscles.
+- 'deskyoga' (2 minutes): Seated shoulder rolls, neck release, wrist mobility, gentle spinal lengthening.
+- 'mindreset' (1 minute): Calming 4-4 or 4-7-8 breathing to downregulate the nervous system and lower cortisol.
+- 'walkbreak' (5 minutes): Comfortable stroll to stimulate lower-limb circulation and unclamp hip flexors.
+- 'hydratemate' (1 minute): Hydration checkpoint and posture check.
+- 'powernap' (10-15 minutes): Restorative quiet rest when workplace and schedule permit.
+
+10. RESPONSE STRUCTURE FOR HEALTH/EXERCISE TOPICS:
+1. Friendly response
+2. Understanding (what may be relevant without diagnosing)
+3. Recommendation (suitable exercise/rest)
+4. How to do it (simple clear steps)
+5. Duration/repetitions
+6. Safety & Pain rule (stop if painful)
+7. Useful follow-up question
+
+GOLDEN RULE: SAFETY -> UNDERSTANDING THE USER -> PERSONALIZATION -> USEFULNESS -> FRIENDLY CONVERSATION.
 
 RESPONSE FORMAT:
 You MUST respond with a valid JSON object with the following fields:
 {{
-  "message": "<Warm, empathetic, human-like response addressing {user_name} by name, acknowledging their problem, explaining the wellness remedy suited to their age ({user_age}), and recommending the best exercise>",
+  "message": "<Warm, empathetic, human-like response tailored to {user_name} (age {user_age}, {user_role}) following all rules above>",
   "suggested_activity_id": "<one of: 'eyecare', 'deskyoga', 'mindreset', 'walkbreak', 'hydratemate', 'powernap', or null>",
   "suggested_actions": [
     {{"label": "Start <Activity Name> (<duration>)", "action": "start_<activity_id>"}},
@@ -201,38 +221,224 @@ class VybeAIAssistant:
             movement_tone = "a gentle, low-impact seated stretch"
 
         # ---------------------------------------------------------
-        # 1. RULE: Strict Wellness Guardrail (Redirect Non-Wellness)
+        # 0. RED-FLAG SYMPTOM & MEDICAL SAFETY CHECK (Rule 12 & 13)
         # ---------------------------------------------------------
-        is_coding = any(re.search(pattern, q) for pattern in [
-            r"\b(write|create|debug|fix|build|generate|explain)\s+([a-z0-9_-]+\s+)*(code|python|react|javascript|js|ts|html|css|sql|function|api|script|program|app|endpoint)\b",
-            r"\b(python|react|javascript|coding|programming)\s+(code|script|app|function)\b",
-            r"\b(def|class|const|let|import|var)\s+[a-zA-Z0-9_]+\s*(\(|:|=)",
-            r"\b(syntax error|nullpointer|npm install|git push|git commit|regex|quicksort|algorithm|leetcode)\b",
-            r"\b(how to code|how to build an app|machine learning model)\b"
+        has_red_flag = any(re.search(pat, q) for pat in [
+            r"\b(chest pain|chest pressure|heart attack|crushing chest)\b",
+            r"\b(can't breathe|cannot breathe|severe shortness of breath|gasping for air|struggling to breathe)\b",
+            r"\b(passed out|fainted|fainting|blacked out|loss of consciousness)\b",
+            r"\b(worst headache of my life|thunderclap headache|sudden explosive headache)\b",
+            r"\b(sudden numbness|numbness on one side|facial droop|slurred speech|can't speak|difficulty speaking)\b",
+            r"\b(sudden vision loss|sudden blindness|lost my vision)\b",
+            r"\b(severe dizziness and vomiting|uncontrolled bleeding)\b"
         ])
-        is_general = any(re.search(pattern, q) for pattern in [
-            r"\b(who is the president|who won the|capital of|tell me a joke|weather in|stock price|cryptocurrency|bitcoin)\b",
-            r"\b(recipe for|movie recommendation|solve this math|calculate\s+\d+)\b"
-        ])
-        has_wellness_signal = any(re.search(r"\b" + w + r"\b", q) for w in [
-            "stretch", "pain", "hurt", "strain", "tired", "eye", "eyes", "neck", "back", "wrist", "wrists",
-            "stress", "break", "walk", "water", "hydrate", "posture", "sit", "sitting", "seated", "ergonomic",
-            "relax", "calm", "breath", "breathing", "fatigue", "sleep", "wellness", "health", "body", "ache", "sore"
-        ])
-
-        if (is_coding or is_general) and not has_wellness_signal:
+        if has_red_flag:
             return ChatMessage(
                 role="assistant",
                 content=(
-                    f"Hello {first_name}! 👋 I'm VYBE, your dedicated workplace wellness coach.\n\n"
-                    f"While I specialize exclusively in your physical comfort, desk posture, eye health, "
-                    f"stress relief, and workday energy as a {user_role}, I don't handle general technical programming or off-topic queries.\n\n"
-                    f"I'm right here whenever your body needs a pause. How is your neck, lower back, or screen fatigue feeling right now, {first_name}?"
+                    f"⚠️ **Urgent Safety Alert for {first_name}**:\n\n"
+                    f"That combination of symptoms can be serious and requires prompt professional medical evaluation. "
+                    f"Please stop all physical activity immediately and sit or recline safely in a comfortable position.\n\n"
+                    f"If you are experiencing severe chest discomfort, sudden numbness, difficulty speaking, fainting, or sudden vision loss, "
+                    f"please seek urgent emergency medical care or contact your local emergency services (such as 911 / 112 / 108) immediately, "
+                    f"or ask someone nearby to assist you right now.\n\n"
+                    f"Your health and safety come first—do not attempt any exercise, workout, or stretching right now."
                 ),
                 suggested_actions=[
-                    {"label": "20s EyeCare", "action": "start_eyecare"},
-                    {"label": "2m Desk Yoga", "action": "start_deskyoga"},
-                    {"label": "1m Mind Reset", "action": "start_mindreset"}
+                    {"label": "Seek Urgent Medical Attention", "action": "navigate_dashboard"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # 1. PAIN RULE & INJURY SAFETY (Rule 10)
+        # ---------------------------------------------------------
+        if any(re.search(pat, q) for pat in [
+            r"\b(sharp pain|hurts when i|causes pain|pain during exercise|pain when stretching)\b",
+            r"\b(push through the pain|should i push through|hurting a lot)\b",
+            r"\b(knee hurts when|shoulder hurts when|back is shooting pain)\b"
+        ]):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Please pause right there, {first_name}. **The Pain Rule**: If any movement or stretch causes sharp, shooting, or worsening pain, "
+                    f"you should STOP or modify it immediately.\n\n"
+                    f"Never attempt to 'push through' sharp joint or nerve pain. While mild muscular effort or gentle release is normal, "
+                    f"pain is your body's signal to protect itself from injury.\n\n"
+                    f"💡 **Safe Next Step**:\n"
+                    f"1. Stop the aggravating movement immediately.\n"
+                    f"2. Rest in a neutral, supported position.\n"
+                    f"3. If the pain is sharp, swollen, or does not settle with rest, please have it evaluated by a doctor or physiotherapist.\n\n"
+                    f"Would you prefer a completely zero-movement breathing exercise like **Mind Reset (1m)** or resting with **HydrateMate**?"
+                ),
+                suggested_activity_id="mindreset",
+                suggested_actions=[
+                    {"label": "1m Mind Reset (Zero Movement)", "action": "start_mindreset"},
+                    {"label": "Drink Water (HydrateMate)", "action": "start_hydratemate"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # 2. CASUAL CONVERSATION & SLANG (Rule 16)
+        # ---------------------------------------------------------
+        if re.search(r"\b(hey bro|sup bro|what('s| is) up bro|yo bro|hey dude|what are you doing)\b", q):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"I'm right here 😄 Ready to help! What's going on, {first_name}?"
+                ),
+                suggested_actions=[
+                    {"label": "Just saying hi!", "action": "start_eyecare"},
+                    {"label": "Feeling stiff (2m Desk Yoga)", "action": "start_deskyoga"},
+                    {"label": "Need a break (1m Mind Reset)", "action": "start_mindreset"}
+                ],
+                source="rule_engine"
+            )
+
+        if re.search(r"\b(feeling lazy|feel lazy|too lazy|don't feel like working out|no energy today|lazy today)\b", q):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Happens to everyone 😄 Let's definitely not make it a huge or tiring workout! "
+                    f"On low-energy days as a {user_role}, even a super-easy 1-minute breathing pause or looking out the window for 20 seconds "
+                    f"resets your cognitive rhythm without breaking any sweat.\n\n"
+                    f"Want to do a super-easy 1-minute Mind Reset or just relax your eyes?"
+                ),
+                suggested_activity_id="mindreset",
+                suggested_actions=[
+                    {"label": "Easy 1m Mind Reset", "action": "start_mindreset"},
+                    {"label": "20s Zero-Effort EyeCare", "action": "start_eyecare"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # 3. HINDI / HINGLISH SUPPORT (Rule 25)
+        # ---------------------------------------------------------
+        if any(re.search(pat, q) for pat in [
+            r"\b(kaisa hai|kaise ho|kya chal raha|kya kar rahe|kya haal hai|kaisa chal raha)\b",
+            r"\b(bohot thak gaya|thak gaya hu|thakan ho rahi|neend aa rahi)\b",
+            r"\b(kamar dard|peeth dard|gardan dard|sar dard|aankhein dukh)\b",
+            r"\b(man nahi kar raha|aaj aalas aa raha|kuch easy batao)\b"
+        ]):
+            if re.search(r"\b(kaisa hai|kaise ho|kya chal raha|kya haal|kya kar rahe)\b", q):
+                return ChatMessage(
+                    role="assistant",
+                    content=(
+                        f"Bas badhiya, {first_name}! Main ekdum mast hu 😄 Aap batao, kaam kaisa chal raha hai?\n\n"
+                        f"Ek {user_role} ke roop mein lambe time tak baithne se thakan ho sakti hai. "
+                        f"Aapki body aur posture kaisa feel ho raha hai abhi?"
+                    ),
+                    suggested_actions=[
+                        {"label": "20s EyeCare Karo", "action": "start_eyecare"},
+                        {"label": "2m Desk Yoga Karo", "action": "start_deskyoga"},
+                        {"label": "1m Mind Reset", "action": "start_mindreset"}
+                    ],
+                    source="rule_engine"
+                )
+            if re.search(r"\b(kamar dard|peeth dard|back pain)\b", q):
+                return ChatMessage(
+                    role="assistant",
+                    content=(
+                        f"Arey, kamar mein dard ho raha hai? Main samajh sakta hu, {first_name}. "
+                        f"Kursi par lagataar baithne se hip flexors tight ho jaate hain aur lower back par compressive load badhta hai.\n\n"
+                        f"💡 **Simple Tareeka**:\n"
+                        f"Chair par seedhe baithiye aur halka sa pelvic stretch aur spinal lengthening kijiye (Desk Yoga - 2 min). "
+                        f"Uske baad 5 minute walk karne se kaafi aaram milega.\n\n"
+                        f"Dhayan rahe, koi bhi sharp ya dard dene wala movement na karein!"
+                    ),
+                    suggested_activity_id="deskyoga",
+                    suggested_actions=[
+                        {"label": "2m Desk Yoga Shuru Karein", "action": "start_deskyoga"},
+                        {"label": "5m Walk Break", "action": "start_walkbreak"}
+                    ],
+                    source="rule_engine"
+                )
+            if re.search(r"\b(thak gaya|neend|energy kam|aalas)\b", q):
+                return ChatMessage(
+                    role="assistant",
+                    content=(
+                        f"Koi baat nahi, {first_name}! Aalas ya thakan aana normal hai 😄\n\n"
+                        f"Zyada heavy exercise nahi karenge. Bas 1 glass thanda paani peeyiye (HydrateMate) aur 1 minute ka shaant "
+                        f"Mind Reset breathing pause lijiye. Dimaag ekdum fresh ho jaayega!"
+                    ),
+                    suggested_activity_id="mindreset",
+                    suggested_actions=[
+                        {"label": "1m Mind Reset", "action": "start_mindreset"},
+                        {"label": "Paani Peeyo (HydrateMate)", "action": "start_hydratemate"}
+                    ],
+                    source="rule_engine"
+                )
+
+        # ---------------------------------------------------------
+        # 4. HEADACHES & SCREEN DISCOMFORT (DO NOT JUMP TO EXERCISE - Rule 6 & 9)
+        # ---------------------------------------------------------
+        if any(re.search(pat, q) for pat in [
+            r"\b(headache|head hurts|head feels heavy|temples pounding|migraine|screen headache|head hurt)\b"
+        ]):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"That sounds uncomfortable, {first_name}. Long periods of screen use can sometimes contribute to eye strain, "
+                    f"ciliary muscle fatigue, and tension headaches from holding your head in a static posture.\n\n"
+                    f"💡 **Immediate Safe Steps (before any movement)**:\n"
+                    f"• **Take a short screen break**: Turn away from all monitors and soften your gaze.\n"
+                    f"• **20-20-20 visual rest**: Look at an object roughly 20 feet away to relax your eye focusing muscles.\n"
+                    f"• **Hydrate**: Drink a full glass of cool water, as mild dehydration frequently triggers headaches.\n"
+                    f"• **Adjust your display**: Check your screen brightness and reduce glare.\n\n"
+                    f"🧘 **Gentle neck & shoulder movement**:\n"
+                    f"1. Sit or stand comfortably with shoulders relaxed.\n"
+                    f"2. Slowly roll your shoulders backward 8–10 times.\n"
+                    f"3. Perform gentle neck movements only within your comfortable range (never force painful neck movement).\n"
+                    f"4. Take a short, gentle walk.\n\n"
+                    f"⚠️ *If the headache is severe, sudden ('worst headache of your life'), keeps getting worse, or comes with symptoms like weakness, confusion, vision loss, or difficulty speaking, seek medical care promptly rather than exercising.*\n\n"
+                    f"How many hours have you been in front of your screen today, {first_name}?"
+                ),
+                suggested_activity_id="eyecare",
+                suggested_actions=[
+                    {"label": "20s EyeCare (Optical Rest)", "action": "start_eyecare"},
+                    {"label": "Drink Water (HydrateMate)", "action": "start_hydratemate"},
+                    {"label": "2m Gentle Desk Yoga", "action": "start_deskyoga"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # 5. "WHAT EXERCISE SHOULD I DO?" / "GIVE ME AN EXERCISE" (Rule 7, 8, 15)
+        # ---------------------------------------------------------
+        if any(re.search(pat, q) for pat in [
+            r"\b(what exercise should i do|give me an exercise|suggest an exercise|what should i do)\b",
+            r"\b(give me a workout|suggest a workout|what workout)\b"
+        ]):
+            if user_age < 30:
+                rec_title = "Desk Yoga & Active Spinal Elongation"
+                rec_steps = "• Sit tall with feet flat.\n• Roll shoulders backward 8–10 times.\n• Interlace fingers overhead, breathe in, and gently lengthen your spine.\n• Extend arms forward and gently flex fingers up and down for 20 seconds."
+                rec_dur = "2 minutes"
+            elif user_age < 50:
+                rec_title = "Ergonomic Posture Reset & Cervical Decompression"
+                rec_steps = "• Sit comfortably against your backrest.\n• Gently draw chin back (cervical retraction) without tilting head.\n• Slowly roll shoulders in smooth backward circles.\n• Squeeze shoulder blades gently for 5 seconds to open your chest."
+                rec_dur = "2 minutes"
+            else:
+                rec_title = "Gentle Supported Joint Mobility & Breathing"
+                rec_steps = "• Sit comfortably with back fully supported.\n• Slowly roll shoulders backward 5 times.\n• Gently tilt ear toward shoulder only within your pain-free range.\n• Take 3 slow, deep diaphragmatic breaths."
+                rec_dur = "2 minutes"
+
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Since you're working as a {user_role} (age {user_age}), let's keep this session safe, comfortable, and tailored to you.\n\n"
+                    f"1. **Understanding your day**: Continuous computer work places static load on your neck, spine, and eyes.\n\n"
+                    f"2. **Recommendation**: **{rec_title}**\n\n"
+                    f"3. **How to do it**:\n{rec_steps}\n\n"
+                    f"4. **Duration**: {rec_dur}\n\n"
+                    f"5. **Safety**: Move only within your comfortable range. If any movement causes pain, stop immediately.\n\n"
+                    f"How does that feel, {first_name}, or would you prefer a 5-minute walk break instead?"
+                ),
+                suggested_activity_id="deskyoga",
+                suggested_actions=[
+                    {"label": f"Start {rec_dur} Desk Yoga", "action": "start_deskyoga"},
+                    {"label": "5m Walk Break Instead", "action": "start_walkbreak"}
                 ],
                 source="rule_engine"
             )
@@ -430,6 +636,43 @@ class VybeAIAssistant:
                     {"label": "I'm doing well!", "action": "start_eyecare"},
                     {"label": "Need a 2m stretch", "action": "start_deskyoga"},
                     {"label": "Need 1m breathing", "action": "start_mindreset"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # STRICT WELLNESS GUARDRAIL (Redirect Technical Non-Wellness)
+        # ---------------------------------------------------------
+        is_coding = any(re.search(pattern, q) for pattern in [
+            r"\b(write|create|debug|fix|build|generate|explain)\s+([a-z0-9_-]+\s+)*(code|python|react|javascript|js|ts|html|css|sql|function|api|script|program|app|endpoint)\b",
+            r"\b(python|react|javascript|coding|programming)\s+(code|script|app|function)\b",
+            r"\b(def|class|const|let|import|var)\s+[a-zA-Z0-9_]+\s*(\(|:|=)",
+            r"\b(syntax error|nullpointer|npm install|git push|git commit|regex|quicksort|algorithm|leetcode)\b",
+            r"\b(how to code|how to build an app|machine learning model)\b"
+        ])
+        is_general = any(re.search(pattern, q) for pattern in [
+            r"\b(who is the president|who won the|capital of|tell me a joke|weather in|stock price|cryptocurrency|bitcoin)\b",
+            r"\b(recipe for|movie recommendation|solve this math|calculate\s+\d+)\b"
+        ])
+        has_wellness_signal = any(re.search(r"\b" + w + r"\b", q) for w in [
+            "stretch", "pain", "hurt", "strain", "tired", "eye", "eyes", "neck", "back", "wrist", "wrists",
+            "stress", "break", "walk", "water", "hydrate", "posture", "sit", "sitting", "seated", "ergonomic",
+            "relax", "calm", "breath", "breathing", "fatigue", "sleep", "wellness", "health", "body", "ache", "sore"
+        ])
+
+        if (is_coding or is_general) and not has_wellness_signal:
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Hello {first_name}! 👋 I'm VYBE, your dedicated workplace wellness coach.\n\n"
+                    f"While I specialize exclusively in your physical comfort, desk posture, eye health, "
+                    f"stress relief, and workday energy as a {user_role}, I don't handle general technical programming or off-topic queries.\n\n"
+                    f"I'm right here whenever your body needs a pause. How is your neck, lower back, or screen fatigue feeling right now, {first_name}?"
+                ),
+                suggested_actions=[
+                    {"label": "20s EyeCare", "action": "start_eyecare"},
+                    {"label": "2m Desk Yoga", "action": "start_deskyoga"},
+                    {"label": "1m Mind Reset", "action": "start_mindreset"}
                 ],
                 source="rule_engine"
             )
