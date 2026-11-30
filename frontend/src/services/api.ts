@@ -126,18 +126,30 @@ export const api = {
   },
 
   // 4. Chat Assistant
-  async sendChat(message: string, userId = 'default_user', history: ChatMessage[] = []): Promise<ChatMessage> {
+  async sendChat(
+    message: string,
+    userId = 'default_user',
+    history: ChatMessage[] = [],
+    userProfile?: UserProfile | null
+  ): Promise<ChatMessage> {
     try {
       const res = await fetch(`${API_BASE}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: userId, message, conversation_history: history })
+        body: JSON.stringify({
+          user_id: userId,
+          message,
+          conversation_history: history,
+          user_name: userProfile?.name,
+          user_age: userProfile?.age,
+          user_role: userProfile?.role
+        })
       });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('Backend chat offline, using client assistant analysis engine');
     }
-    const profile = await this.getMe(userId).catch(() => null);
+    const profile = userProfile || (await this.getMe(userId).catch(() => null));
     return generateChatResponse(message, history, profile);
   },
 

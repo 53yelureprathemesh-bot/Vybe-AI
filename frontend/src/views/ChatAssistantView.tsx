@@ -16,16 +16,19 @@ import {
 import { api } from '../services/api';
 
 interface ChatAssistantViewProps {
+  user?: UserProfile;
   onStartActivity: (activityId: string) => void;
   onNavigate: (section: NavSection) => void;
 }
 
 export const ChatAssistantView: React.FC<ChatAssistantViewProps> = ({
+  user,
   onStartActivity,
   onNavigate
 }) => {
-  // Retrieve saved profile name
+  // Retrieve saved profile or use passed user prop
   const [profile, setProfile] = useState<UserProfile | null>(() => {
+    if (user) return user;
     try {
       const saved = localStorage.getItem('vybe_user_session');
       return saved ? JSON.parse(saved) : null;
@@ -34,16 +37,22 @@ export const ChatAssistantView: React.FC<ChatAssistantViewProps> = ({
     }
   });
 
-  const userName = profile?.name ? profile.name.split(' ')[0] : 'there';
-  const userRole = profile?.role || 'Software Engineer';
+  useEffect(() => {
+    if (user) setProfile(user);
+  }, [user]);
+
+  const activeUser = user || profile;
+  const userName = activeUser?.name ? activeUser.name.split(' ')[0] : 'there';
+  const userAge = activeUser?.age || 28;
+  const userRole = activeUser?.role || 'Software Engineer';
 
   const defaultGreeting: ChatMessage = {
     role: 'assistant',
     content: `Hello ${userName}! 👋 I'm VYBE, your workplace wellness companion.
 
-I read your messages, analyze your physical and cognitive fatigue, and recommend the best science-backed rhythm resets for your workday.
+I see you're logged in as a **${userRole}** (age ${userAge}). I'm here to listen to whatever you're experiencing during your workday and search for the most suitable, age-appropriate relief.
 
-Whether you've been coding for hours, have 2 minutes before a call, or feel tension in your neck or eyes, tell me what you're experiencing!`,
+Whether your lower back is stiff from sitting, your eyes burn from screen glare, or deadline stress is creeping up, tell me what you're feeling right now!`,
     source: 'rule_engine'
   };
 
@@ -63,11 +72,12 @@ Whether you've been coding for hours, have 2 minutes before a call, or feel tens
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const samplePrompts = [
-    "I have been staring at code for 3 hours.",
-    "My neck and shoulders are really stiff.",
-    "I only have 2 minutes before my next meeting.",
-    "I'm feeling stressed and overwhelmed.",
-    "I'm exhausted and can't focus.",
+    "My lower back is killing me from sitting.",
+    "My neck and shoulders have tight knots.",
+    "My eyes burn from 3 hours of screens.",
+    "I'm stressed about a tight deadline.",
+    "My wrists feel stiff and sore from typing.",
+    "I'm exhausted and hit the 3 PM slump.",
     "I don't want to walk. Give me another option.",
     "What activities did I complete today?"
   ];
@@ -96,14 +106,19 @@ Whether you've been coding for hours, have 2 minutes before a call, or feel tens
     try {
       // Small natural pause for thinking simulation
       await new Promise((r) => setTimeout(r, 400));
-      const resp = await api.sendChat(query, profile?.user_id || 'default_user', newHistory);
+      const resp = await api.sendChat(
+        query,
+        activeUser?.user_id || 'default_user',
+        newHistory,
+        activeUser
+      );
       setMessages((prev) => [...prev, resp]);
     } catch (e) {
       setMessages((prev) => [
         ...prev,
         {
           role: 'assistant',
-          content: 'I had trouble processing that request. Please try selecting a quick action from the dashboard.',
+          content: `I'm right here with you, ${userName}. Please try selecting one of the suggested activities below or let me know what part of your body feels tired.`,
           source: 'rule_engine'
         }
       ]);
@@ -127,17 +142,17 @@ Whether you've been coding for hours, have 2 minutes before a call, or feel tens
   const renderFormattedContent = (content: string) => {
     const lines = content.split('\n');
     return lines.map((line, lIdx) => {
-      // Check for Analysis header
-      if (line.includes('🔍 **Conversation Analysis')) {
+      // Check for Biomechanical Analysis header
+      if (line.includes("What's happening biomechanically") || line.includes('🔍 **Conversation Analysis')) {
         return (
-          <div key={lIdx} className="my-2 p-2.5 rounded-xl bg-vybe-mint/40 border border-vybe-teal/20 text-vybe-navy font-medium text-[11px] flex items-center gap-2">
+          <div key={lIdx} className="my-2 p-2.5 rounded-xl bg-vybe-mint/40 border border-vybe-teal/20 text-vybe-navy font-semibold text-[11px] flex items-center gap-2">
             <HeartPulse className="w-4 h-4 text-vybe-teal shrink-0" />
             <span>{line.replace(/🔍|\*\*/g, '').trim()}</span>
           </div>
         );
       }
-      // Check for Recommendation header
-      if (line.includes('💡 **Best Recommendation')) {
+      // Check for Age-Suitable Remedy or Recommendation header
+      if (line.includes('Age-Suitable Remedy') || line.includes('💡 **Best Recommendation')) {
         return (
           <div key={lIdx} className="my-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-semibold text-[11px] flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
@@ -178,11 +193,14 @@ Whether you've been coding for hours, have 2 minutes before a call, or feel tens
               <h2 className="text-base font-extrabold text-vybe-navy">Talk to VYBE</h2>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                Rhythm Analyzer Active
+                Wellness AI Active
+              </span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-vybe-mint/60 text-vybe-navy border border-vybe-teal/30">
+                Age {userAge}
               </span>
             </div>
             <p className="text-[11px] text-slate-500 font-medium">
-              Personalized wellness companion for <strong className="text-vybe-navy">{userName}</strong> ({userRole})
+              Empathetic wellness consultation for <strong className="text-vybe-navy">{activeUser?.name || 'User'}</strong> ({userRole})
             </p>
           </div>
         </div>

@@ -153,6 +153,9 @@ class ChatRequest(BaseModel):
     user_id: str = "default_user"
     message: str
     conversation_history: Optional[List[ChatMessage]] = Field(default_factory=list)
+    user_name: Optional[str] = None
+    user_age: Optional[int] = None
+    user_role: Optional[str] = None
 
 # Break Planner
 class PlanItem(BaseModel):

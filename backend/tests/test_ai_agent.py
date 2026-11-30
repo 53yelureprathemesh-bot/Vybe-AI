@@ -50,3 +50,32 @@ def test_disabled_ai_preference_returns_polite_message():
     req = ChatRequest(user_id=user, message="Help me relax")
     res = assistant.process_chat(req)
     assert "disabled" in res.content.lower()
+
+def test_chat_wellness_guardrail_redirects_coding():
+    """Verify strict wellness guardrail politely redirects technical programming queries."""
+    req = ChatRequest(
+        user_id="default_user",
+        message="Can you write python code to scrape a website?",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res = assistant.process_chat(req)
+    assert "Prajakta" in res.content
+    assert "wellness" in res.content.lower()
+    assert "don't handle" in res.content.lower() or "specialize exclusively" in res.content.lower()
+
+def test_chat_analyzes_login_details_and_age():
+    """Verify assistant greets user by login name and adapts exercise to age."""
+    req = ChatRequest(
+        user_id="xyz_user",
+        message="my lower back hurts from sitting all day",
+        user_name="XYZ Developer",
+        user_age=54,
+        user_role="Lead Architect"
+    )
+    res = assistant.process_chat(req)
+    assert "XYZ" in res.content
+    assert "54" in res.content
+    assert res.suggested_activity_id == "deskyoga"
+    assert "biomechanically" in res.content.lower() or "lumbar" in res.content.lower()

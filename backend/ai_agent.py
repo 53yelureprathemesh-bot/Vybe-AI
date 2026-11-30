@@ -1,8 +1,8 @@
 """AI Wellness Assistant ('Talk to VYBE') Module.
 
 Provides intelligent natural language conversations, intent detection,
-database-grounded history retrieval, and optional Gemini LLM integration
-with safe rule-based fallback.
+database-grounded history retrieval, age-appropriate ergonomic exercise recommendations,
+and optional Gemini LLM integration with safe rule-based fallback.
 """
 import os
 import re
@@ -12,28 +12,61 @@ from datetime import datetime
 from typing import Dict, Any, List, Optional
 
 from activity_library import get_activity_by_id, get_all_activities
-from database import get_activity_history, get_user_preferences
+from database import get_activity_history, get_user_preferences, get_user_profile
 from models import ChatRequest, ChatMessage
 
-SYSTEM_PROMPT = """You are VYBE, a thoughtful, calm, and intelligent workplace wellness AI companion.
-Your mission is to help desk workers, IT professionals, and software engineers maintain physical and mental rhythm.
+SYSTEM_PROMPT_TEMPLATE = """You are VYBE, a warm, caring, empathetic, and knowledgeable human-like workplace wellness AI companion.
+You talk like a genuine, compassionate human wellness coach who truly cares about the person you are speaking with.
 
-Approved Activity Library (YOU MUST ONLY RECOMMEND FROM THESE):
-1. 'eyecare' (20 seconds): Look 20ft away, relax eye muscles.
-2. 'deskyoga' (2 minutes): Seated gentle shoulder rolls, neck release, wrist mobility.
-3. 'mindreset' (1 minute): Unforced natural breathing, mindful calm.
-4. 'walkbreak' (5 minutes): Comfortable hallway or outdoor stroll.
-5. 'hydratemate' (1 minute): Water intake and posture check.
-6. 'powernap' (10-15 minutes): Optional quiet recharge when time and workplace allow.
+USER CONTEXT (CURRENT LOGGED-IN USER DETAILS):
+- Name: {user_name}
+- Age: {user_age} years old
+- Role: {user_role}
+- Recent Completed Activities Today: {recent_activities}
 
-Guidelines:
-- Never give medical advice, diagnostic claims, or rigid health prescriptions.
-- Always be concise, supportive, and friendly.
-- Suggest actionable breaks that fit the user's available time.
-- Return response in JSON format with fields:
-  "message": (string, friendly explanation and advice),
-  "suggested_activity_id": (string or null, must be one of the 6 approved IDs),
-  "suggested_actions": (list of objects with "label" and "action")
+MANDATORY RULES YOU MUST STRICTLY FOLLOW:
+
+1. STRICT WELLNESS DOMAIN ONLY:
+You strictly provide guidance on workplace wellness: desk ergonomics, posture resets, screen eye strain, breathing, stress/burnout relief, physical aches from sitting (neck, shoulders, lower back, wrists, hips), hydration, energy dips, and work-life balance for desk workers.
+IF the user asks about ANYTHING outside of wellness (e.g. programming/coding problems, political discussions, financial/crypto advice, math equations, movies/celebrities, general trivia, weather, homework):
+You MUST politely, warmly, and gently decline and redirect them back to their wellness. Example:
+"I'm your dedicated workplace wellness companion! While I specialize in your physical comfort, desk posture, eye health, stress management, and energy during your workday, I don't handle general programming or off-topic queries. How is your neck, back, or screen fatigue feeling right now, {user_name}?"
+
+2. TALK LIKE A REAL, EMPATHETIC HUMAN:
+- Speak warmly with natural empathy, understanding, and care. Never sound cold, mechanical, or like an automated script.
+- When the user tells you they have a problem (such as pain, stiffness, stress, exhaustion, headache, or burnout):
+  * Actively listen and validate their experience first ("I completely hear you, {user_name}...", "That sounds really uncomfortable, especially when you're trying to focus on your work as a {user_role}...", "Let's take a moment together to relieve that tension...").
+  * Search your wellness and biomechanics knowledge to explain why this problem happens at a desk in clear, friendly language.
+  * Provide practical, reassuring relief tips and recommend a matching exercise from the approved library.
+
+3. AGE-APPROPRIATE EXERCISE SELECTION:
+You MUST analyze the user's age ({user_age} years old) and recommend exercises that are safe, effective, and tailored to their age group:
+- Younger Adults (Under 30, e.g. 18-29): They have high tissue elasticity but often suffer from intense continuous screen hyper-focus and repetitive strain. Recommend dynamic seated mobility, active spinal elongation, posture corrections, and preventative wrist/neck routines. Build great lifelong habits.
+- Mid-Career Professionals (Age 30 to 49): Connective tissue and cervical discs undergo more cumulative load. Focus on cervical spine and lumbar decompression, tension release in trapezius, eye recovery from years of digital glare, and stress de-escalation.
+- Mature / Senior Desk Workers (Age 50+): Prioritize gentle, joint-friendly, low-impact range-of-motion. Avoid aggressive twisting or neck hyperextension. Recommend smooth, supported seated stretches, easy walking breaks to boost venous return, regular hydration, and soothing breathwork.
+Always address the user warmly by their name ({user_name}) and consider their age ({user_age}) when prescribing the pacing and gentleness of the exercise.
+
+4. APPROVED EXERCISE LIBRARY (You must recommend ONLY from these 6 activities):
+- 'eyecare' (20 seconds): 20-20-20 visual rest, blinking, relaxing ciliary eye muscles. Best for eye fatigue, blurry vision, screen headaches.
+- 'deskyoga' (2 minutes): Seated shoulder rolls, neck release, wrist mobility, gentle spinal lengthening. Best for neck/shoulder stiffness, lower back compression, typing fatigue.
+- 'mindreset' (1 minute): Calming 4-4 or 4-7-8 box breathing to downregulate the nervous system and lower cortisol. Best for stress, anxiety, overwhelm, deadline pressure.
+- 'walkbreak' (5 minutes): Comfortable stroll to stimulate lower-limb circulation, clear cognitive fog, and unclamp hip flexors. Best for afternoon slump, fatigue, sitting for hours.
+- 'hydratemate' (1 minute): Hydration checkpoint and posture check. Best for thirst, mid-afternoon energy dips, headache prevention.
+- 'powernap' (10-15 minutes): Restorative quiet rest in a comfortable chair or space. Best for severe exhaustion when workplace and schedule permit.
+
+5. NON-MEDICAL DISCLAIMER:
+Provide voluntary, non-medical wellness coaching. Never claim to diagnose clinical diseases or prescribe medical treatments.
+
+RESPONSE FORMAT:
+You MUST respond with a valid JSON object with the following fields:
+{{
+  "message": "<Warm, empathetic, human-like response addressing {user_name} by name, acknowledging their problem, explaining the wellness remedy suited to their age ({user_age}), and recommending the best exercise>",
+  "suggested_activity_id": "<one of: 'eyecare', 'deskyoga', 'mindreset', 'walkbreak', 'hydratemate', 'powernap', or null>",
+  "suggested_actions": [
+    {{"label": "Start <Activity Name> (<duration>)", "action": "start_<activity_id>"}},
+    {{"label": "<Alternative action>", "action": "start_<alt_id>"}}
+  ]
+}}
 """
 
 class VybeAIAssistant:
@@ -54,43 +87,74 @@ class VybeAIAssistant:
                 source="rule_engine"
             )
 
+        # Retrieve user profile from database or request
+        profile = get_user_profile(user_id) or {}
+        user_name = request.user_name or profile.get("name") or "there"
+        user_age = request.user_age or profile.get("age") or 28
+        user_role = request.user_role or profile.get("role") or "Software Engineer"
+
         # 1. Try LLM if API key is set
         if self.api_key:
-            llm_result = self._call_gemini_api(user_msg, user_id)
+            llm_result = self._call_gemini_api(user_msg, user_id, user_name, user_age, user_role, request.conversation_history)
             if llm_result:
                 return llm_result
 
-        # 2. Deterministic Rule-Based Fallback
-        return self._rule_based_response(user_msg, user_id)
+        # 2. Deterministic, empathetic, human-like, age-aware rule engine
+        return self._rule_based_response(user_msg, user_id, user_name, user_age, user_role)
 
-    def _call_gemini_api(self, user_msg: str, user_id: str) -> Optional[ChatMessage]:
-        """Attempt to call Gemini API and parse structured response."""
+    def _call_gemini_api(
+        self,
+        user_msg: str,
+        user_id: str,
+        user_name: str,
+        user_age: int,
+        user_role: str,
+        history: Optional[List[ChatMessage]] = None
+    ) -> Optional[ChatMessage]:
+        """Attempt to call Gemini API with customized system prompt and structured JSON output."""
         try:
+            # Query recent history for context
+            act_history = get_activity_history(user_id, limit=5)
+            recent_acts_str = ", ".join(h["activity_name"] for h in act_history) if act_history else "None yet today"
+
+            sys_prompt = SYSTEM_PROMPT_TEMPLATE.format(
+                user_name=user_name,
+                user_age=user_age,
+                user_role=user_role,
+                recent_activities=recent_acts_str
+            )
+
+            # Build conversation history
+            contents = []
+            if history:
+                for h in history[-4:]:
+                    role = "user" if h.role == "user" else "model"
+                    contents.append({"role": role, "parts": [{"text": h.content}]})
+
+            contents.append({"role": "user", "parts": [{"text": f"{sys_prompt}\n\nUser Question from {user_name} (Age {user_age}, {user_role}): {user_msg}"}]})
+
             url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={self.api_key}"
             headers = {"Content-Type": "application/json"}
             payload = {
-                "contents": [
-                    {"role": "user", "parts": [{"text": f"{SYSTEM_PROMPT}\n\nUser Question: {user_msg}"}]}
-                ],
+                "contents": contents,
                 "generationConfig": {
-                    "temperature": 0.2,
+                    "temperature": 0.3,
                     "responseMimeType": "application/json"
                 }
             }
-            resp = requests.post(url, headers=headers, json=payload, timeout=5)
+            resp = requests.post(url, headers=headers, json=payload, timeout=6)
             if resp.status_code == 200:
                 data = resp.json()
                 text = data["candidates"][0]["content"]["parts"][0]["text"]
                 parsed = json.loads(text)
                 
                 act_id = parsed.get("suggested_activity_id")
-                # Validate activity ID is in approved list
                 if act_id and not get_activity_by_id(act_id):
                     act_id = None
 
                 return ChatMessage(
                     role="assistant",
-                    content=parsed.get("message", "I recommend taking a moment to reset."),
+                    content=parsed.get("message", f"I'm here with you, {user_name}. Let's take a quick wellness reset."),
                     suggested_activity_id=act_id,
                     suggested_actions=parsed.get("suggested_actions", []),
                     source="llm"
@@ -100,54 +164,197 @@ class VybeAIAssistant:
             pass
         return None
 
-    def _rule_based_response(self, text: str, user_id: str) -> ChatMessage:
-        """Deterministic, grounded conversation analysis and intelligent recommendation generation."""
-        q = text.lower()
+    def _rule_based_response(
+        self,
+        text: str,
+        user_id: str,
+        user_name: str,
+        user_age: int,
+        user_role: str
+    ) -> ChatMessage:
+        """Empathetic, human-like, age-adaptive wellness consultation engine."""
+        q = text.lower().strip()
+        first_name = user_name.split()[0] if user_name and user_name != "there" else "there"
         now_str = datetime.utcnow().strftime("%Y-%m-%d")
 
-        # 1. Check completed activities / history today
+        # ---------------------------------------------------------
+        # Age-adapted guidance snippets
+        # ---------------------------------------------------------
+        if user_age < 30:
+            age_tone = f"At {user_age}, taking active mobility pauses now protects your spinal discs and prevents chronic repetitive strain as your career grows."
+            stiffness_tip = "Dynamic shoulder rolls and wrist extensions work quickly to reset your posture."
+            movement_tone = "an active, energizing movement break"
+        elif user_age < 50:
+            age_tone = f"At {user_age}, balanced ergonomic decompression for your cervical and lumbar spine is essential to relieve cumulative tension from long {user_role} sessions."
+            stiffness_tip = "Gentle cervical alignment and scapular retractions relieve that built-up knotting."
+            movement_tone = "a steady, restorative postural release"
+        else:
+            age_tone = f"At {user_age}, gentle, joint-friendly range of motion without sudden twisting provides safe, soothing relief for your joints and circulation."
+            stiffness_tip = "Slow, supported seated movements gently lubricate joint cartilage without strain."
+            movement_tone = "a gentle, low-impact seated stretch"
+
+        # ---------------------------------------------------------
+        # 1. RULE: Strict Wellness Guardrail (Redirect Non-Wellness)
+        # ---------------------------------------------------------
+        is_coding = any(re.search(pattern, q) for pattern in [
+            r"\b(write|create|debug|fix|build|generate|explain)\s+([a-z0-9_-]+\s+)*(code|python|react|javascript|js|ts|html|css|sql|function|api|script|program|app|endpoint)\b",
+            r"\b(python|react|javascript|coding|programming)\s+(code|script|app|function)\b",
+            r"\b(def|class|const|let|import|var)\s+[a-zA-Z0-9_]+\s*(\(|:|=)",
+            r"\b(syntax error|nullpointer|npm install|git push|git commit|regex|quicksort|algorithm|leetcode)\b",
+            r"\b(how to code|how to build an app|machine learning model)\b"
+        ])
+        is_general = any(re.search(pattern, q) for pattern in [
+            r"\b(who is the president|who won the|capital of|tell me a joke|weather in|stock price|cryptocurrency|bitcoin)\b",
+            r"\b(recipe for|movie recommendation|solve this math|calculate\s+\d+)\b"
+        ])
+        has_wellness_signal = any(re.search(r"\b" + w + r"\b", q) for w in [
+            "stretch", "pain", "hurt", "strain", "tired", "eye", "eyes", "neck", "back", "wrist", "wrists",
+            "stress", "break", "walk", "water", "hydrate", "posture", "sit", "sitting", "seated", "ergonomic",
+            "relax", "calm", "breath", "breathing", "fatigue", "sleep", "wellness", "health", "body", "ache", "sore"
+        ])
+
+        if (is_coding or is_general) and not has_wellness_signal:
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Hello {first_name}! 👋 I'm VYBE, your dedicated workplace wellness coach.\n\n"
+                    f"While I specialize exclusively in your physical comfort, desk posture, eye health, "
+                    f"stress relief, and workday energy as a {user_role}, I don't handle general technical programming or off-topic queries.\n\n"
+                    f"I'm right here whenever your body needs a pause. How is your neck, lower back, or screen fatigue feeling right now, {first_name}?"
+                ),
+                suggested_actions=[
+                    {"label": "20s EyeCare", "action": "start_eyecare"},
+                    {"label": "2m Desk Yoga", "action": "start_deskyoga"},
+                    {"label": "1m Mind Reset", "action": "start_mindreset"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # 2. Activity History / Progress Today
+        # ---------------------------------------------------------
         if any(w in q for w in ["what activities", "completed today", "history", "my breaks today", "did i complete", "my stats"]):
             history = get_activity_history(user_id, limit=20)
-            today_recs = [h for h in history if h["completed_at"].startswith(now_str)]
+            today_recs = [h for h in history if h.get("completed_at", "").startswith(now_str)]
             
             if not today_recs:
                 return ChatMessage(
                     role="assistant",
-                    content="You haven't logged any completed wellness activities yet today. How about kicking off with a quick 20-second EyeCare break or 1-minute MindReset to build your daily streak?",
+                    content=(
+                        f"You haven't logged any completed wellness activities yet today, {first_name}.\n\n"
+                        f"As a {user_role}, starting with just a single 20-second EyeCare pause or a 1-minute MindReset "
+                        f"will boost your cognitive endurance and protect your focus for the rest of your workday!"
+                    ),
                     suggested_activity_id="eyecare",
-                    suggested_actions=[{"label": "Start EyeCare (20s)", "action": "start_eyecare"}],
+                    suggested_actions=[
+                        {"label": "Start EyeCare (20s)", "action": "start_eyecare"},
+                        {"label": "Start MindReset (1m)", "action": "start_mindreset"}
+                    ],
                     source="rule_engine"
                 )
             
-            total_sec = sum(h["duration_seconds"] for h in today_recs)
+            total_sec = sum(h.get("duration_seconds", 0) for h in today_recs)
             total_min = round(total_sec / 60.0, 1)
             act_names = ", ".join(f"{h['activity_name']} ({h['duration_seconds']}s)" for h in today_recs[-4:])
             
             return ChatMessage(
                 role="assistant",
-                content=f"📊 Great progress today! You've completed {len(today_recs)} wellness sessions totaling approximately {total_min} minutes. Recent activities include: {act_names}. Keep up this balanced rhythm!",
+                content=(
+                    f"📊 Wonderful dedication to your health today, {first_name}! You've completed **{len(today_recs)} wellness sessions** "
+                    f"totaling approximately **{total_min} minutes** of proactive rest. Recent activities include: {act_names}.\n\n"
+                    f"{age_tone}"
+                ),
                 suggested_actions=[{"label": "View Journey Analytics", "action": "navigate_journey"}],
                 source="rule_engine"
             )
 
-        # 2. Greetings & Casual Openers
-        if re.search(r"^(hi|hello|hey|good morning|good afternoon|good evening|who are you|how are you|help)\b", q.strip()):
+        # ---------------------------------------------------------
+        # 3. Greetings & Check-in Openers
+        # ---------------------------------------------------------
+        if re.search(r"^(hi|hello|hey|good morning|good afternoon|good evening|who are you|how are you|help)\b", q):
             return ChatMessage(
                 role="assistant",
-                content="Hello! 👋 I'm VYBE, your workplace wellness companion.\n\nI actively read your messages, analyze your physical and cognitive fatigue, and suggest what's best for your workday.\n\nHow is your body and mind feeling right now?\n• \"My shoulders and neck are stiff\"\n• \"My eyes feel strained from staring at code\"\n• \"I'm feeling stressed by a deadline\"\n• \"I only have 2 minutes before my next meeting\"",
+                content=(
+                    f"Hello {first_name}! 👋 I'm VYBE, your workplace wellness companion.\n\n"
+                    f"I see you're logged in as a **{user_role}** (age {user_age}). I'm here to listen to whatever you're experiencing "
+                    f"during your workday and search for the most suitable, age-appropriate relief.\n\n"
+                    f"Are you experiencing any physical discomfort or fatigue right now?\n"
+                    f"• *\"My lower back is killing me from sitting\"*\n"
+                    f"• *\"My neck and shoulders have tight knots\"*\n"
+                    f"• *\"My eyes are burning from staring at the screen\"*\n"
+                    f"• *\"I'm stressed about a tight deadline\"*\n"
+                    f"• *\"I feel completely exhausted and unfocused\"*"
+                ),
                 suggested_actions=[
-                  {"label": "20s EyeCare", "action": "start_eyecare"},
-                  {"label": "2m Desk Yoga", "action": "start_deskyoga"},
-                  {"label": "1m Mind Reset", "action": "start_mindreset"}
+                    {"label": "20s EyeCare", "action": "start_eyecare"},
+                    {"label": "2m Desk Yoga", "action": "start_deskyoga"},
+                    {"label": "1m Mind Reset", "action": "start_mindreset"}
                 ],
                 source="rule_engine"
             )
 
-        # 3. Eye Strain / Screen Fatigue
-        if any(w in q for w in ["eye", "eyes", "screen", "blur", "vision", "staring", "headache", "monitor", "glare"]):
+        # ---------------------------------------------------------
+        # 4. PROBLEM SEARCH: Lower Back / Back Pain / Hip Stiffness
+        # ---------------------------------------------------------
+        if any(w in q for w in ["back", "lower back", "spine", "lumbar", "hip", "hips", "sitting pain", "butt"]):
             return ChatMessage(
                 role="assistant",
-                content="🔍 **Conversation Analysis: Optical Fatigue & Screen Strain**\n\nWhen concentrating on code or high-contrast screens, your natural blink rate drops from 15 times/minute to under 5. This causes tear film evaporation, dry eyes, and ciliary lens muscle fatigue.\n\n💡 **Best Recommendation**:\nThe **20-20-20 EyeCare Protocol** (20 seconds). Shift your gaze to an object at least 20 feet away for 20 seconds so your optical muscles can fully decompress.",
+                content=(
+                    f"I hear you, {first_name}, and I'm really sorry your back is feeling sore. Dealing with back pain while trying to concentrate as a {user_role} is so frustrating.\n\n"
+                    f"🔍 **What's happening biomechanically**:\n"
+                    f"When you stay seated in an office chair, your hip flexors remain in a shortened, contracted state while your glutes remain inactive. "
+                    f"This creates an anterior pelvic tilt that multiplies the compressive load on your L4-L5 lumbar discs.\n\n"
+                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"{age_tone}\n"
+                    f"I recommend a 2-minute seated **Desk Yoga** sequence with gentle pelvic tilts and seated spinal lengthening to decompress your lumbar vertebrae, "
+                    f"followed by a quick walk to restore hip mobility."
+                ),
+                suggested_activity_id="deskyoga",
+                suggested_actions=[
+                    {"label": f"Start Desk Yoga (2m) - {movement_tone}", "action": "start_deskyoga"},
+                    {"label": "5m WalkBreak (Decompress Hips)", "action": "start_walkbreak"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # 5. PROBLEM SEARCH: Neck & Shoulder Stiffness / Trapezius Knots
+        # ---------------------------------------------------------
+        if any(w in q for w in ["neck", "shoulder", "shoulders", "trap", "trapezius", "knot", "hunch", "slouch", "posture"]):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"I completely understand, {first_name}. That deep stiffness in the neck and heavy knots across your shoulders are so common after hours of focused desk work.\n\n"
+                    f"🔍 **What's happening biomechanically**:\n"
+                    f"For every inch your head tilts forward toward your screen, the effective gravitational weight of your head on your cervical spine increases by 10 to 12 lbs. "
+                    f"At a standard desk slouch, your upper trapezius and levator scapulae muscles are constantly bracing against roughly 30–40 lbs of continuous load.\n\n"
+                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"{stiffness_tip} {age_tone}\n"
+                    f"Let's do **Desk Yoga (2 minutes)** right now from your chair: slow backward shoulder rolls to open the chest, followed by gentle lateral neck releases."
+                ),
+                suggested_activity_id="deskyoga",
+                suggested_actions=[
+                    {"label": "Start Desk Yoga (2m)", "action": "start_deskyoga"},
+                    {"label": "1m Mind Reset (Release Tension)", "action": "start_mindreset"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # 6. PROBLEM SEARCH: Eye Strain / Blurry Vision / Screen Headaches
+        # ---------------------------------------------------------
+        if any(w in q for w in ["eye", "eyes", "screen", "blur", "blurry", "vision", "stare", "staring", "headache", "monitor", "glare", "burn"]):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Oof, burning or tired eyes make computer work feel twice as exhausting, {first_name}. Let's take good care of your vision right now.\n\n"
+                    f"🔍 **What's happening biomechanically**:\n"
+                    f"When we look intently at code or high-contrast displays, our natural blink rate drops from 15–20 times per minute down to just 5. "
+                    f"This causes the cornea's protective tear film to evaporate, creating dry burning sensations, while the ciliary muscles inside your eyes remain locked in a static near-focus state.\n\n"
+                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"The science-backed **20-20-20 EyeCare Rule** (20 seconds). Looking 20 feet away allows your ciliary focusing muscles to fully disengage and relax into their natural resting state.\n\n"
+                    f"Take a moment to look out the window or across the room, and take a sip of water to rehydrate your mucous membranes."
+                ),
                 suggested_activity_id="eyecare",
                 suggested_actions=[
                     {"label": "Start EyeCare (20s)", "action": "start_eyecare"},
@@ -156,103 +363,155 @@ class VybeAIAssistant:
                 source="rule_engine"
             )
 
-        # 4. Neck, Shoulder, Upper Body Stiffness / Desk Exercises
-        if any(w in q for w in ["neck", "shoulder", "stretch", "posture", "hunch", "slouch", "stiff", "desk exercise", "back"]):
+        # ---------------------------------------------------------
+        # 7. PROBLEM SEARCH: Wrist / Hand / Typing / RSI Pain
+        # ---------------------------------------------------------
+        if any(w in q for w in ["wrist", "wrists", "hand", "hands", "finger", "fingers", "typing", "mouse", "carpal", "rsi", "forearm"]):
             return ChatMessage(
                 role="assistant",
-                content="🔍 **Conversation Analysis: Upper Body & Cervical Strain**\n\nLeaning forward toward your monitor multiplies gravitational strain on your cervical spine up to 40 lbs, causing trapezius and shoulder knots.\n\n💡 **Best Recommendation**:\n**Seated Desk Yoga (2 minutes)**. A gentle series of shoulder rolls, neck releases, and seated spinal twists you can do without leaving your chair.",
+                content=(
+                    f"I hear you, {first_name}. Typing and mouse friction can really strain the small flexor tendons and median nerve in your wrists.\n\n"
+                    f"🔍 **What's happening biomechanically**:\n"
+                    f"Repeated keystrokes with pronated wrists cause micro-friction inside the carpal tunnel, reducing blood flow and building inflammation in the finger tendons.\n\n"
+                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"{age_tone}\n"
+                    f"I recommend a 2-minute seated **Desk Yoga Wrist & Forearm Release**: gentle wrist circles, finger flexes, and prayer stretches to restore synovial fluid circulation."
+                ),
                 suggested_activity_id="deskyoga",
-                suggested_actions=[{"label": "Start Desk Yoga (2m)", "action": "start_deskyoga"}],
-                source="rule_engine"
-            )
-
-        # 5. Wrist, Hand & Typing Pain
-        if any(w in q for w in ["wrist", "hand", "finger", "typing", "mouse", "carpal", "rsi"]):
-            return ChatMessage(
-                role="assistant",
-                content="🔍 **Conversation Analysis: Repetitive Typing / Ergonomic Strain**\n\nContinuous keystrokes and trackpad friction cause micro-friction in the flexor tendons of the carpal tunnel.\n\n💡 **Best Recommendation**:\n**Desk Yoga Wrist Mobility (2 minutes)** to restore synovial fluid circulation and relieve tendon stiffness.",
-                suggested_activity_id="deskyoga",
-                suggested_actions=[{"label": "Start Desk Yoga (2m)", "action": "start_deskyoga"}],
-                source="rule_engine"
-            )
-
-        # 6. Stress / Anxiety / Overwhelmed
-        if any(w in q for w in ["stress", "anxious", "overwhelm", "frustrated", "pressure", "deadline", "panic"]):
-            return ChatMessage(
-                role="assistant",
-                content="🔍 **Conversation Analysis: Sympathetic Nervous System Overdrive**\n\nWork pressure and difficult bugs activate shallow breathing and elevated heart rate.\n\n💡 **Best Recommendation**:\n**Mind Reset (1 minute)** with guided 4-7-8 breathing. This stimulates the vagus nerve, sending calming signals to your prefrontal cortex in 60 seconds.",
-                suggested_activity_id="mindreset",
-                suggested_actions=[{"label": "Start Mind Reset (1m)", "action": "start_mindreset"}],
-                source="rule_engine"
-            )
-
-        # 7. Low Energy / Sleepy / Fatigue
-        if any(w in q for w in ["tired", "exhausted", "sleepy", "low energy", "power nap", "nap", "fatigue"]):
-            return ChatMessage(
-                role="assistant",
-                content="🔍 **Conversation Analysis: Energy Dip & Static Circulation**\n\nLong sitting spells decrease venous blood flow to the brain, producing afternoon drowsiness.\n\n💡 **Best Recommendation**:\nA brisk **5-Minute Walk Break** to stimulate lower-limb circulation, or a quick hydration checkpoint with **HydrateMate**.",
-                suggested_activity_id="walkbreak",
                 suggested_actions=[
-                    {"label": "Start WalkBreak (5m)", "action": "start_walkbreak"},
-                    {"label": "HydrateMate (1m)", "action": "start_hydratemate"}
+                    {"label": "Start Desk Yoga (2m Wrist Relief)", "action": "start_deskyoga"}
                 ],
                 source="rule_engine"
             )
 
-        # 8. Very short availability (2 minutes or less)
+        # ---------------------------------------------------------
+        # 8. PROBLEM SEARCH: Stress / Anxiety / Overwhelmed / Burnout
+        # ---------------------------------------------------------
+        if any(w in q for w in ["stress", "stressed", "anxious", "anxiety", "panic", "overwhelm", "overwhelmed", "pressure", "deadline", "burnout", "frustrat"]):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Take a slow, gentle breath with me, {first_name}. High-pressure deadlines and demanding tasks can quietly kick our nervous system into intense fight-or-flight mode.\n\n"
+                    f"🔍 **What's happening cognitively**:\n"
+                    f"Mental stress elevates cortisol and prompts shallow chest breathing. This sends alarm signals to your amygdala, reducing prefrontal cognitive clarity and making problem solving feel much harder.\n\n"
+                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"A 1-minute guided **Mind Reset** with 4-4 box breathing. Extending your exhales stimulates the vagus nerve, which physiologically slows your heart rate, relaxes arterial tone, and restores calm focus in just 60 seconds."
+                ),
+                suggested_activity_id="mindreset",
+                suggested_actions=[
+                    {"label": "Start Mind Reset (1m Calm)", "action": "start_mindreset"},
+                    {"label": "Step Away (5m WalkBreak)", "action": "start_walkbreak"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # 9. PROBLEM SEARCH: Exhaustion / Fatigue / Sleepy / Afternoon Slump
+        # ---------------------------------------------------------
+        if any(w in q for w in ["tired", "exhausted", "sleepy", "low energy", "fatigue", "slump", "drowsy", "can't focus", "nap"]):
+            has_time_for_nap = any(w in q for w in ["nap", "power nap", "10 min", "15 min", "sleep"])
+            if has_time_for_nap:
+                return ChatMessage(
+                    role="assistant",
+                    content=(
+                        f"I completely understand, {first_name}. When deep cognitive fatigue sets in, pushing through without rest leads to diminishing returns.\n\n"
+                        f"💡 **Restorative PowerNap (10 Minutes)**:\n"
+                        f"A 10-15 minute non-REM power nap restores alertness and clears adenosine buildup without inducing grogginess. Settle comfortably and let your mind unwind."
+                    ),
+                    suggested_activity_id="powernap",
+                    suggested_actions=[
+                        {"label": "Start PowerNap (10m)", "action": "start_powernap"},
+                        {"label": "Or 5m WalkBreak", "action": "start_walkbreak"}
+                    ],
+                    source="rule_engine"
+                )
+            
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"I feel you, {first_name}. That heavy afternoon slump or mental fog is your body's natural signal that blood circulation has slowed down after hours in a chair.\n\n"
+                    f"🔍 **What's happening biomechanically**:\n"
+                    f"Prolonged static posture allows venous blood to pool in your lower extremities, reducing oxygen delivery to the cerebral cortex.\n\n"
+                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"A **5-Minute Walk Break** is the fastest natural way to reactivate the calf muscle pump and flood your brain with oxygen, followed by a fresh glass of water with **HydrateMate**."
+                ),
+                suggested_activity_id="walkbreak",
+                suggested_actions=[
+                    {"label": "Start WalkBreak (5m Boost)", "action": "start_walkbreak"},
+                    {"label": "HydrateMate (1m Water Pause)", "action": "start_hydratemate"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # 10. Short Available Time Window (2 minutes or less)
+        # ---------------------------------------------------------
         if any(w in q for w in ["two minutes", "2 minutes", "2 min", "quick break", "little time", "meeting in"]):
             return ChatMessage(
                 role="assistant",
-                content="With just 2 minutes available, DeskYoga is perfect for loosening stiff shoulders and wrists before your next meeting.",
+                content=(
+                    f"With just 2 minutes available, {first_name}, **Desk Yoga (2m)** is your best match! "
+                    f"It gives your shoulders, neck, and wrists a smooth mobility refresh so you enter your next meeting feeling loose and centered."
+                ),
                 suggested_activity_id="deskyoga",
                 suggested_actions=[
-                    {"label": "Start DeskYoga (2m)", "action": "start_deskyoga"},
-                    {"label": "Or 20s EyeCare", "action": "start_eyecare"}
+                    {"label": "Start Desk Yoga (2m)", "action": "start_deskyoga"},
+                    {"label": "Quick 20s EyeCare", "action": "start_eyecare"}
                 ],
                 source="rule_engine"
             )
 
-        # 9. Dislike walking / alternative requested
-        if any(w in q for w in ["don't want to walk", "dont want to walk", "no walking", "another option", "different activity"]):
+        # ---------------------------------------------------------
+        # 11. Activity Rejection / User wants alternative
+        # ---------------------------------------------------------
+        if any(w in q for w in ["don't want to walk", "dont want to walk", "no walking", "another option", "different activity", "hate walking"]):
             return ChatMessage(
                 role="assistant",
-                content="No problem at all! Instead of a walk, DeskYoga (2m) or MindReset (1m) provide great seated resets without leaving your workstation.",
+                content=(
+                    f"No problem at all, {first_name}! You don't need to leave your desk to feel refreshed.\n\n"
+                    f"**Desk Yoga (2m)** provides a wonderful seated stretch for your upper body, or **Mind Reset (1m)** clears mental fatigue with zero physical effort."
+                ),
                 suggested_activity_id="deskyoga",
                 suggested_actions=[
-                    {"label": "Try DeskYoga (2m)", "action": "start_deskyoga"},
-                    {"label": "Try MindReset (1m)", "action": "start_mindreset"}
+                    {"label": "Try Desk Yoga (2m)", "action": "start_deskyoga"},
+                    {"label": "Try Mind Reset (1m)", "action": "start_mindreset"}
                 ],
                 source="rule_engine"
             )
 
-        # 10. Break planning / Schedule assistance
-        if any(w in q for w in ["plan breaks", "schedule", "workday", "break planner", "rest of my day"]):
+        # ---------------------------------------------------------
+        # 12. Dehydration / Thirst
+        # ---------------------------------------------------------
+        if any(w in q for w in ["water", "thirsty", "hydrate", "hydration", "drink"]):
             return ChatMessage(
                 role="assistant",
-                content="The Smart Break Planner organizes micro-breaks and movement intervals around your core working hours and quiet lunch periods. Would you like to view your timeline?",
-                suggested_actions=[{"label": "Open Break Planner", "action": "navigate_planner"}],
-                source="rule_engine"
-            )
-
-        # 11. Thirsty / Water
-        if any(w in q for w in ["water", "thirsty", "hydrate", "drink"]):
-            return ChatMessage(
-                role="assistant",
-                content="🔍 **Conversation Analysis: Fluid & Electrolyte Balance**\n\nHydration supports cognitive stamina and physical comfort. Take 60 seconds with HydrateMate to grab a fresh glass of water.",
+                content=(
+                    f"Great awareness, {first_name}! Mild dehydration of just 1-2% noticeably impairs cognitive processing and triggers tension headaches.\n\n"
+                    f"Let's take a 60-second **HydrateMate** break: stand up, refill your bottle, take a refreshing sip, and roll your shoulders back."
+                ),
                 suggested_activity_id="hydratemate",
                 suggested_actions=[{"label": "Start HydrateMate (1m)", "action": "start_hydratemate"}],
                 source="rule_engine"
             )
 
-        # Default fallback
+        # ---------------------------------------------------------
+        # 13. General Problem / Catch-All Consultation
+        # ---------------------------------------------------------
         return ChatMessage(
             role="assistant",
-            content=f"🔍 **Conversation Analysis & Recommendation**\n\nI heard you say: \"{text}\".\n\nAs a desk worker, keeping your rhythm requires balancing optical recovery, seated posture release, and mindful breathing. Which reset would feel best for you right now?",
-            suggested_activity_id="eyecare",
+            content=(
+                f"I hear you, {first_name}. As a **{user_role}** (age {user_age}), long stretches of computer work can silently strain your body and mind in different ways.\n\n"
+                f"{age_tone}\n\n"
+                f"Which reset would feel best for you right now?\n"
+                f"• **Desk Yoga (2m)**: Release stiffness in your neck, back, and wrists.\n"
+                f"• **EyeCare (20s)**: Give your eyes a fast 20-20-20 visual rest.\n"
+                f"• **Mind Reset (1m)**: Clear your mind with calming box breathing."
+            ),
+            suggested_activity_id="deskyoga",
             suggested_actions=[
-                {"label": "Quick EyeCare (20s)", "action": "start_eyecare"},
-                {"label": "DeskYoga (2m)", "action": "start_deskyoga"},
-                {"label": "MindReset (1m)", "action": "start_mindreset"}
+                {"label": "Start Desk Yoga (2m)", "action": "start_deskyoga"},
+                {"label": "Start EyeCare (20s)", "action": "start_eyecare"},
+                {"label": "Start Mind Reset (1m)", "action": "start_mindreset"}
             ],
             source="rule_engine"
         )

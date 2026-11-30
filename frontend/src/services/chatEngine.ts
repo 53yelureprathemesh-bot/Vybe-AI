@@ -105,33 +105,56 @@ export function generateChatResponse(
   profile?: UserProfile | null
 ): ChatMessage {
   const analysis = analyzeConversation(userMsg, history);
+  const userAge = profile?.age || 28;
   const userName = profile?.name ? profile.name.split(' ')[0] : 'there';
-  const userRole = profile?.role || 'desk worker';
-  const q = userMsg.toLowerCase();
+  const userRole = profile?.role || 'Software Engineer';
+  const q = userMsg.toLowerCase().trim();
 
-  // 1. GREETING & CASUAL INTRO
-  if (analysis.intent === 'greeting') {
+  // Age-adapted guidance snippets
+  let ageTone = '';
+  let stiffnessTip = '';
+  let movementTone = '';
+  if (userAge < 30) {
+    ageTone = `At ${userAge}, taking active mobility pauses now protects your spinal discs and prevents chronic repetitive strain as your career grows.`;
+    stiffnessTip = 'Dynamic shoulder rolls and wrist extensions work quickly to reset your posture.';
+    movementTone = 'an active, energizing movement break';
+  } else if (userAge < 50) {
+    ageTone = `At ${userAge}, balanced ergonomic decompression for your cervical and lumbar spine is essential to relieve cumulative tension from long ${userRole} sessions.`;
+    stiffnessTip = 'Gentle cervical alignment and scapular retractions relieve that built-up knotting.';
+    movementTone = 'a steady, restorative postural release';
+  } else {
+    ageTone = `At ${userAge}, gentle, joint-friendly range of motion without sudden twisting provides safe, soothing relief for your joints and circulation.`;
+    stiffnessTip = 'Slow, supported seated movements gently lubricate joint cartilage without strain.';
+    movementTone = 'a gentle, low-impact seated stretch';
+  }
+
+  // ---------------------------------------------------------
+  // 1. RULE: Strict Wellness Guardrail (Redirect Non-Wellness)
+  // ---------------------------------------------------------
+  const isCoding = /(\b(write|create|debug|fix|build|generate|explain)\s+([a-z0-9_-]+\s+)*(code|python|react|javascript|js|ts|html|css|sql|function|api|script|program|app|endpoint)\b)|(\b(python|react|javascript|coding|programming)\s+(code|script|app|function)\b)|(\b(def|class|const|let|import|var)\s+[a-zA-Z0-9_]+\s*(\(|:|=))|(\b(syntax error|nullpointer|npm install|git push|git commit|regex|quicksort|algorithm|leetcode)\b)|(\b(how to code|how to build an app|machine learning model)\b)/i.test(q);
+  const isGeneral = /(\b(who is the president|who won the|capital of|tell me a joke|weather in|stock price|cryptocurrency|bitcoin)\b)|(\b(recipe for|movie recommendation|solve this math|calculate\s+\d+)\b)/i.test(q);
+  const hasWellnessSignal = /\b(stretch|pain|hurt|strain|tired|eye|eyes|neck|back|wrist|wrists|stress|break|walk|water|hydrate|posture|sit|sitting|seated|ergonomic|relax|calm|breath|breathing|fatigue|sleep|wellness|health|body|ache|sore)\b/i.test(q);
+
+  if ((isCoding || isGeneral) && !hasWellnessSignal) {
     return {
       role: 'assistant',
-      content: `Hello ${userName}! 👋 I'm VYBE, your intelligent workplace wellness companion.
+      content: `Hello ${userName}! 👋 I'm VYBE, your dedicated workplace wellness coach.
 
-As a ${userRole}, long hours of intense problem-solving can build silent physical tension and eye fatigue. I'm actively analyzing your rhythm to recommend the best reset.
+While I specialize exclusively in your physical comfort, desk posture, eye health, stress relief, and workday energy as a ${userRole}, I don't handle general technical programming or off-topic queries.
 
-How is your body and mind feeling right now?
-• "My shoulders and neck are stiff"
-• "My eyes feel strained from staring at code"
-• "I'm feeling stressed by a deadline"
-• "I only have 2 minutes before my next meeting"`,
+I'm right here whenever your body needs a pause. How is your neck, lower back, or screen fatigue feeling right now, ${userName}?`,
       suggested_actions: [
-        { label: 'Check 20s EyeCare', action: 'start_eyecare' },
-        { label: '2-Min Desk Yoga', action: 'start_deskyoga' },
-        { label: '1-Min Mind Reset', action: 'start_mindreset' }
+        { label: '20s EyeCare', action: 'start_eyecare' },
+        { label: '2m Desk Yoga', action: 'start_deskyoga' },
+        { label: '1m Mind Reset', action: 'start_mindreset' }
       ],
       source: 'rule_engine'
     };
   }
 
+  // ---------------------------------------------------------
   // 2. QUERY TODAY'S STATS & ACTIVITY HISTORY
+  // ---------------------------------------------------------
   if (analysis.intent === 'query_history') {
     let completedCount = 0;
     let totalMinutes = 0;
@@ -150,9 +173,9 @@ How is your body and mind feeling right now?
     if (completedCount === 0) {
       return {
         role: 'assistant',
-        content: `You haven't logged any completed wellness sessions yet today, ${userName}. 
+        content: `You haven't logged any completed wellness sessions yet today, ${userName}.
 
-Starting with just one 20-second EyeCare pause or a 1-minute MindReset will help maintain peak cognitive focus for the rest of your afternoon!`,
+As a ${userRole}, starting with just a single 20-second EyeCare pause or a 1-minute MindReset will boost your cognitive endurance and protect your focus for the rest of your workday!`,
         suggested_activity_id: 'eyecare',
         suggested_actions: [
           { label: 'Start 20s EyeCare', action: 'start_eyecare' },
@@ -164,9 +187,11 @@ Starting with just one 20-second EyeCare pause or a 1-minute MindReset will help
 
     return {
       role: 'assistant',
-      content: `📊 Great progress today, ${userName}! 
+      content: `📊 Great dedication to your wellness today, ${userName}!
 
-You've completed **${completedCount} wellness sessions** totaling approximately **${totalMinutes} minutes** of focused rejuvenation. Taking these deliberate micro-breaks protects your neural stamina and prevents end-of-day burnout.`,
+You've completed **${completedCount} wellness sessions** totaling approximately **${totalMinutes} minutes** of proactive rest. Taking these deliberate micro-breaks protects your neural stamina and prevents end-of-day burnout.
+
+${ageTone}`,
       suggested_actions: [
         { label: 'View Journey Analytics', action: 'navigate_journey' },
         { label: 'Take Next Break', action: 'start_deskyoga' }
@@ -175,7 +200,9 @@ You've completed **${completedCount} wellness sessions** totaling approximately 
     };
   }
 
+  // ---------------------------------------------------------
   // 3. WORKDAY PLANNER INQUIRY
+  // ---------------------------------------------------------
   if (analysis.intent === 'plan_workday') {
     return {
       role: 'assistant',
@@ -193,12 +220,14 @@ Would you like to open the interactive Smart Break Planner to customize your wor
     };
   }
 
+  // ---------------------------------------------------------
   // 4. USER DECLINED AN ACTIVITY / WANTS ALTERNATIVE
+  // ---------------------------------------------------------
   if (analysis.intent === 'request_alternative' || analysis.declinedActivities.length > 0) {
     if (analysis.declinedActivities.includes('walkbreak') || /walk/.test(q)) {
       return {
         role: 'assistant',
-        content: `Understood, ${userName}! You don't need to leave your workstation. 
+        content: `Understood, ${userName}! You don't need to leave your workstation.
 
 A seated rhythm reset works wonders without disrupting your current setup. I recommend either **Desk Yoga (2m)** for gentle seated posture release, or **Mind Reset (1m)** for clear breathing.`,
         suggested_activity_id: 'deskyoga',
@@ -227,102 +256,158 @@ A seated rhythm reset works wonders without disrupting your current setup. I rec
     }
   }
 
-  // 5. SPECIFIC SYMPTOM & COGNITIVE ANALYSIS
-
-  // A. EYE STRAIN & MONITOR FATIGUE
-  if (analysis.symptoms.includes('eye_strain') || /eye|eyes|blur|headache|screen|staring/.test(q)) {
+  // ---------------------------------------------------------
+  // 5. GREETING & CASUAL INTRO
+  // ---------------------------------------------------------
+  if (analysis.intent === 'greeting' || /^(hi|hello|hey|good morning|good afternoon|good evening|who are you|how are you|help)\b/.test(q)) {
     return {
       role: 'assistant',
-      content: `🔍 **Conversation Analysis: Optical Fatigue & Screen Strain**
+      content: `Hello ${userName}! 👋 I'm VYBE, your workplace wellness companion.
 
-When concentrating on code or high-contrast screens, your natural blink rate drops from 15 times/minute to under 5. This causes tear film evaporation, dry eyes, and spasms in the ciliary lens muscles.
+I see you're logged in as a **${userRole}** (age ${userAge}). I'm here to listen to whatever you're experiencing during your workday and search for the most suitable, age-appropriate relief.
 
-💡 **Best Recommendation for ${userName}**:
-The **20-20-20 EyeCare Protocol** (20 seconds).
-Gently shift your gaze to an object at least 20 feet (6 meters) away for 20 seconds. This allows your optical muscles to completely decompress.`,
+Are you experiencing any physical discomfort or fatigue right now?
+• *"My lower back is killing me from sitting"*
+• *"My neck and shoulders have tight knots"*
+• *"My eyes are burning from staring at the screen"*
+• *"I'm stressed about a tight deadline"*
+• *"I feel completely exhausted and unfocused"*`,
+      suggested_actions: [
+        { label: '20s EyeCare', action: 'start_eyecare' },
+        { label: '2m Desk Yoga', action: 'start_deskyoga' },
+        { label: '1m Mind Reset', action: 'start_mindreset' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // ---------------------------------------------------------
+  // 6. SPECIFIC SYMPTOM & PROBLEM DIAGNOSIS (EMPIRICAL & EMPATHETIC)
+  // ---------------------------------------------------------
+
+  // A. LOWER BACK / BACK PAIN / HIP STIFFNESS
+  if (analysis.symptoms.includes('lower_body_fatigue') || /(back|lower back|spine|lumbar|hip|hips|sitting pain|butt)/i.test(q)) {
+    return {
+      role: 'assistant',
+      content: `I hear you, ${userName}, and I'm really sorry your back is feeling sore. Dealing with back pain while trying to concentrate as a ${userRole} is so frustrating.
+
+🔍 **What's happening biomechanically**:
+When you stay seated in an office chair, your hip flexors remain in a shortened, contracted state while your glutes remain inactive. This creates an anterior pelvic tilt that multiplies the compressive load on your L4-L5 lumbar discs.
+
+💡 **Age-Suitable Remedy for You (Age ${userAge})**:
+${ageTone}
+I recommend a 2-minute seated **Desk Yoga** sequence with gentle pelvic tilts and seated spinal lengthening to decompress your lumbar vertebrae, followed by a quick walk to restore hip mobility.`,
+      suggested_activity_id: 'deskyoga',
+      suggested_actions: [
+        { label: `Start Desk Yoga (2m) - ${movementTone}`, action: 'start_deskyoga' },
+        { label: '5m WalkBreak (Decompress Hips)', action: 'start_walkbreak' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // B. NECK, SHOULDER, OR POSTURE TENSION / TRAPEZIUS KNOTS
+  if (analysis.symptoms.includes('neck_shoulder_tension') || /(neck|shoulder|shoulders|trap|trapezius|knot|hunch|slouch|posture)/i.test(q)) {
+    return {
+      role: 'assistant',
+      content: `I completely understand, ${userName}. That deep stiffness in the neck and heavy knots across your shoulders are so common after hours of focused desk work.
+
+🔍 **What's happening biomechanically**:
+For every inch your head tilts forward toward your screen, the effective gravitational weight of your head on your cervical spine increases by 10 to 12 lbs. At a standard desk slouch, your upper trapezius and levator scapulae muscles are constantly bracing against roughly 30–40 lbs of continuous load.
+
+💡 **Age-Suitable Remedy for You (Age ${userAge})**:
+${stiffnessTip} ${ageTone}
+Let's do **Desk Yoga (2 minutes)** right now from your chair: slow backward shoulder rolls to open the chest, followed by gentle lateral neck releases.`,
+      suggested_activity_id: 'deskyoga',
+      suggested_actions: [
+        { label: 'Start Desk Yoga (2m)', action: 'start_deskyoga' },
+        { label: '1m Mind Reset (Release Tension)', action: 'start_mindreset' }
+      ],
+      source: 'rule_engine'
+    };
+  }
+
+  // C. EYE STRAIN & MONITOR FATIGUE / BLURRY VISION
+  if (analysis.symptoms.includes('eye_strain') || /(eye|eyes|screen|blur|blurry|vision|stare|staring|headache|monitor|glare|burn)/i.test(q)) {
+    return {
+      role: 'assistant',
+      content: `Oof, burning or tired eyes make computer work feel twice as exhausting, ${userName}. Let's take good care of your vision right now.
+
+🔍 **What's happening biomechanically**:
+When we look intently at code or high-contrast displays, our natural blink rate drops from 15–20 times per minute down to just 5. This causes the cornea's protective tear film to evaporate, creating dry burning sensations, while the ciliary muscles inside your eyes remain locked in a static near-focus state.
+
+💡 **Age-Suitable Remedy for You (Age ${userAge})**:
+The science-backed **20-20-20 EyeCare Rule** (20 seconds). Looking 20 feet away allows your ciliary focusing muscles to fully disengage and relax into their natural resting state.
+
+Take a moment to look out the window or across the room, and take a sip of water to rehydrate your mucous membranes.`,
       suggested_activity_id: 'eyecare',
       suggested_actions: [
-        { label: 'Start 20s EyeCare', action: 'start_eyecare' },
+        { label: 'Start EyeCare (20s)', action: 'start_eyecare' },
         { label: 'Grab Water (HydrateMate)', action: 'start_hydratemate' }
       ],
       source: 'rule_engine'
     };
   }
 
-  // B. NECK, SHOULDER, OR POSTURE TENSION
-  if (analysis.symptoms.includes('neck_shoulder_tension') || /neck|shoulder|posture|hunch|slouch|back/.test(q)) {
+  // D. WRIST, HAND & REPETITIVE STRAIN (RSI)
+  if (analysis.symptoms.includes('wrist_repetitive_strain') || /(wrist|wrists|hand|hands|finger|fingers|typing|mouse|carpal|rsi|forearm)/i.test(q)) {
     return {
       role: 'assistant',
-      content: `🔍 **Conversation Analysis: Upper Body & Cervical Strain**
+      content: `I know that feeling all too well, ${userName}. Sore or stiff wrists from repetitive typing and mouse clicking can quickly turn into uncomfortable strain if ignored.
 
-Leaning toward your monitor creates 'forward head posture', which multiplies the gravitational load on your cervical spine up to 40 lbs. This tightens your trapezius and suboccipital muscles.
+🔍 **What's happening biomechanically**:
+Typing and navigating with a mouse puts constant tension on the flexor tendons running through your carpal tunnel. Over hours of continuous work, micro-friction builds up without sufficient blood flow to flush metabolic waste.
 
-💡 **Best Recommendation for ${userName}**:
-**Seated Desk Yoga (2 minutes)**.
-A targeted series of gentle shoulder rolls, ear-to-shoulder neck releases, and seated spinal twists you can do without leaving your office chair.`,
+💡 **Age-Suitable Remedy for You (Age ${userAge})**:
+${stiffnessTip} ${ageTone}
+Let's pause for **Desk Yoga (2 minutes)** with a focus on gentle wrist flexion, extensor stretches, and finger spread releases to restore fluid circulation.`,
       suggested_activity_id: 'deskyoga',
       suggested_actions: [
-        { label: 'Start Desk Yoga (2m)', action: 'start_deskyoga' },
-        { label: 'Try 1m Breathing', action: 'start_mindreset' }
+        { label: 'Start Wrist & Desk Yoga (2m)', action: 'start_deskyoga' },
+        { label: 'HydrateMate (1m)', action: 'start_hydratemate' }
       ],
       source: 'rule_engine'
     };
   }
 
-  // C. WRIST, HAND & REPETITIVE STRAIN
-  if (analysis.symptoms.includes('wrist_repetitive_strain') || /wrist|hand|finger|typing|mouse|carpal/.test(q)) {
+  // E. STRESS, ANXIETY & OVERWHELM (DEADLINE / BUG)
+  if (analysis.cognitiveState.includes('high_stress') || /(stress|anxious|anxiety|panic|pressure|deadline|bug|overwhelm|frustrat|burned out|burnout)/i.test(q)) {
     return {
       role: 'assistant',
-      content: `🔍 **Conversation Analysis: Repetitive Typing / Ergonomic Strain**
+      content: `I hear you, ${userName}. Tight deadlines and intense work pressure can make your chest feel tight and shoulders creep up to your ears. You don't have to push through it in survival mode.
 
-Continuous keystroke repetitions and trackpad gripping cause micro-friction in the flexor tendons of the carpal tunnel, leading to stiffness and forearm tightness.
+🔍 **What's happening biomechanically**:
+Acute cognitive stress triggers your sympathetic nervous system, causing shallow upper-chest breathing, vasoconstriction, and elevated cortisol. This narrows your working memory and makes complex problem-solving much harder.
 
-💡 **Best Recommendation for ${userName}**:
-**Desk Yoga Mobility (2 minutes)** focusing on wrist rotations, gentle prayer flexes, and forearm extensions to restore healthy synovial fluid circulation.`,
-      suggested_activity_id: 'deskyoga',
-      suggested_actions: [
-        { label: 'Start Wrist & Desk Yoga (2m)', action: 'start_deskyoga' }
-      ],
-      source: 'rule_engine'
-    };
-  }
-
-  // D. STRESS, ANXIETY & OVERWHELM
-  if (analysis.cognitiveState.includes('high_stress') || /stress|anxious|panic|pressure|deadline|bug|overwhelm/.test(q)) {
-    return {
-      role: 'assistant',
-      content: `🔍 **Conversation Analysis: Sympathetic Nervous System Overdrive**
-
-Complex debugging or tight deadlines activate your body's stress response, causing shallow thoracic breathing, elevated heart rate, and cognitive tunneling.
-
-💡 **Best Recommendation for ${userName}**:
-**Mind Reset (1 minute)** with guided 4-7-8 breathing.
-This activates the parasympathetic vagus nerve, immediately signaling your brain that you are safe, clearing mental clutter, and restoring clarity.`,
+💡 **Age-Suitable Remedy for You (Age ${userAge})**:
+**Mind Reset (1 minute)** with guided 4-7-8 diaphragmatic breathing.
+Slow, prolonged exhalations stimulate the vagus nerve, rapidly lowering heart rate and restoring clear, composed focus.`,
       suggested_activity_id: 'mindreset',
       suggested_actions: [
         { label: 'Start Mind Reset (1m)', action: 'start_mindreset' },
-        { label: 'Drink Water (HydrateMate)', action: 'start_hydratemate' }
+        { label: 'Hydrate & Reset (HydrateMate)', action: 'start_hydratemate' }
       ],
       source: 'rule_engine'
     };
   }
 
-  // E. LOW ENERGY, FATIGUE & AFTERNOON SLUMP
-  if (analysis.cognitiveState.includes('mental_fatigue') || /tired|sleepy|exhaust|low energy|drowsy|slump|nap/.test(q)) {
+  // F. LOW ENERGY, FATIGUE & AFTERNOON SLUMP
+  if (analysis.cognitiveState.includes('mental_fatigue') || /(tired|sleepy|exhaust|low energy|drowsy|slump|fatigue|yawn|coffee|can't focus|unfocused)/i.test(q)) {
     const hasLongTime = analysis.timeLimitSeconds && analysis.timeLimitSeconds >= 600;
     if (hasLongTime) {
       return {
         role: 'assistant',
-        content: `🔍 **Conversation Analysis: Cognitive & Circadian Fatigue**
+        content: `I hear you, ${userName}. The afternoon energy drop is completely normal when your brain has burned through its primary glucose reserves.
 
-Your brain has spent significant glucose reserves on deep focus. With extra time available, a non-sleep deep rest session is ideal.
+🔍 **What's happening biomechanically**:
+Continuous high-level thinking causes adenosine to accumulate in your brain's receptors, creating heavy mental fog and slowing neural conduction.
 
-💡 **Best Recommendation for ${userName}**:
-**Power Nap & Audio Recharge (10-15 minutes)** to clear adenosine buildup, or a brief **5-minute Walk** to elevate heart rate.`,
+💡 **Age-Suitable Remedy for You (Age ${userAge})**:
+Since you have a longer window available, a restorative **Power Nap (10 minutes)** or guided quiet rest clears adenosine without the grogginess of deep sleep. If you prefer to stay upright, a brisk **WalkBreak (5m)** will rapidly pump oxygenated blood back to your cortex.`,
         suggested_activity_id: 'powernap',
         suggested_actions: [
           { label: 'Start Power Nap (10m)', action: 'start_powernap' },
-          { label: 'Start Walk Break (5m)', action: 'start_walkbreak' }
+          { label: 'Start WalkBreak (5m)', action: 'start_walkbreak' }
         ],
         source: 'rule_engine'
       };
@@ -330,46 +415,48 @@ Your brain has spent significant glucose reserves on deep focus. With extra time
 
     return {
       role: 'assistant',
-      content: `🔍 **Conversation Analysis: Mid-Day Energy Dip**
+      content: `I completely get it, ${userName}. Fighting that mid-day energy crash while staring at your screen feels like wading through molasses.
 
-Prolonged static sitting slows venous blood return, decreasing oxygen saturation to your prefrontal cortex.
+🔍 **What's happening biomechanically**:
+Extended sitting allows venous blood to pool in your lower extremities, decreasing cardiac output and starving your brain of fresh oxygenated hemoglobin.
 
-💡 **Best Recommendation for ${userName}**:
-A brisk **5-Minute Walk Break** to stimulate lower-limb circulation, paired with a glass of cool water from **HydrateMate**.`,
+💡 **Age-Suitable Remedy for You (Age ${userAge})**:
+${ageTone}
+A brisk **5-Minute Walk Break** will engage your calf muscle pump to immediately increase cerebral blood flow, paired with cool hydration from **HydrateMate**.`,
       suggested_activity_id: 'walkbreak',
       suggested_actions: [
         { label: 'Start Walk Break (5m)', action: 'start_walkbreak' },
-        { label: 'Log Water (HydrateMate)', action: 'start_hydratemate' }
+        { label: 'Grab Water (HydrateMate)', action: 'start_hydratemate' }
       ],
       source: 'rule_engine'
     };
   }
 
-  // F. DEHYDRATION / THIRST
-  if (analysis.symptoms.includes('dehydration') || /water|thirsty|drink/.test(q)) {
+  // G. DEHYDRATION / THIRST
+  if (analysis.symptoms.includes('dehydration') || /(thirsty|water|dehydrat|dry mouth|drink)/i.test(q)) {
     return {
       role: 'assistant',
-      content: `🔍 **Conversation Analysis: Fluid & Electrolyte Balance**
+      content: `Staying hydrated is so easy to forget when engrossed in deep work, ${userName}!
 
-Even mild dehydration of 1-2% impairs working memory, processing speed, and increases headache frequency for desk workers.
+🔍 **What's happening biomechanically**:
+Even a modest 1–2% fluid deficit significantly degrades working memory, reaction time, and causes tension headaches in desk professionals.
 
-💡 **Best Recommendation for ${userName}**:
-**HydrateMate Checkpoint (1 minute)**.
-Grab a 250ml glass of water, take a moment to stand up, and reset your posture.`,
+💡 **Age-Suitable Remedy for You (Age ${userAge})**:
+Let's do a **HydrateMate pause (1 minute)**: Stand up, stretch your legs, and drink a full 250ml glass of water to refresh your cells and recharge your focus.`,
       suggested_activity_id: 'hydratemate',
       suggested_actions: [
-        { label: 'Start HydrateMate (1m)', action: 'start_hydratemate' }
+        { label: 'Log Water (HydrateMate 1m)', action: 'start_hydratemate' }
       ],
       source: 'rule_engine'
     };
   }
 
-  // G. TIGHT TIME CONSTRAINTS (e.g. 2 minutes or less)
+  // H. TIGHT TIME CONSTRAINTS (e.g. 2 minutes or less)
   if (analysis.timeLimitSeconds && analysis.timeLimitSeconds <= 120) {
     if (analysis.timeLimitSeconds <= 30) {
       return {
         role: 'assistant',
-        content: `With only 30 seconds before your next task, **20-20-20 EyeCare (20s)** is your best choice: look 20 feet away to relax your visual focus without missing a beat!`,
+        content: `Got it, ${userName}! With only 30 seconds before your next task, **20-20-20 EyeCare (20s)** is your ideal micro-pause: gently glance 20 feet away to relax your optical muscles without missing a beat!`,
         suggested_activity_id: 'eyecare',
         suggested_actions: [
           { label: 'Start EyeCare (20s)', action: 'start_eyecare' }
@@ -380,7 +467,7 @@ Grab a 250ml glass of water, take a moment to stand up, and reset your posture.`
 
     return {
       role: 'assistant',
-      content: `With just 2 minutes available, **Desk Yoga (2m)** or **Mind Reset (1m)** are perfectly calibrated to loosen your shoulders or calm your mind before your next meeting.`,
+      content: `With just 2 minutes available, ${userName}, **Desk Yoga (2m)** or **Mind Reset (1m)** are perfectly calibrated to loosen your shoulders or clear mental tension before your next meeting.`,
       suggested_activity_id: 'deskyoga',
       suggested_actions: [
         { label: 'Start Desk Yoga (2m)', action: 'start_deskyoga' },
@@ -390,19 +477,16 @@ Grab a 250ml glass of water, take a moment to stand up, and reset your posture.`
     };
   }
 
-  // 6. DEFAULT INTELLIGENT COMPANION RESPONSE
+  // ---------------------------------------------------------
+  // 7. DEFAULT INTELLIGENT COMPANION RESPONSE
+  // ---------------------------------------------------------
   return {
     role: 'assistant',
-    content: `🔍 **Conversation Analysis & Recommendation**
+    content: `I hear you, ${userName}. As a ${userRole} (age ${userAge}), taking deliberate pauses during your day protects your posture, cognitive stamina, and vision.
 
-I heard you say: *"${userMsg}"*.
+${ageTone}
 
-As a ${userRole}, maintaining cognitive rhythm requires balancing three pillars:
-1. **Optical Health**: Resting your eyes from monitors every 20-45 minutes.
-2. **Biomechanics**: Relieving neck, shoulder, and wrist tension.
-3. **Mental Clarity**: Oxygenating with structured diaphragmatic breathing.
-
-Which of these resets would feel best for you right now?`,
+How is your body feeling right now? If you're feeling tension in your lower back, neck, wrists, or eyes, let me know and I'll find the best exercise for you!`,
     suggested_actions: [
       { label: 'Eye Care (20s)', action: 'start_eyecare' },
       { label: 'Desk Yoga (2m)', action: 'start_deskyoga' },

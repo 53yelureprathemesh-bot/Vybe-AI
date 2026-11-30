@@ -348,6 +348,7 @@ export const App: React.FC = () => {
 
           {currentSection === 'assistant' && (
             <ChatAssistantView
+              user={currentUser}
               onStartActivity={handleStartActivity}
               onNavigate={setCurrentSection}
             />
