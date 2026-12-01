@@ -105,6 +105,9 @@ class VybeAIAssistant:
         user_msg = request.message.strip()
         user_id = request.user_id
 
+        # Retrieve user profile BEFORE get_user_preferences (which auto-creates placeholder rows)
+        profile = get_user_profile(user_id) or {}
+
         # Check if user has disabled AI in settings
         prefs = get_user_preferences(user_id)
         if not prefs.get("enable_ai", True):
@@ -114,20 +117,23 @@ class VybeAIAssistant:
                 source="rule_engine"
             )
 
-        # Retrieve user profile from database or request
-        profile = get_user_profile(user_id) or {}
         user_name = request.user_name or profile.get("name") or "there"
-        user_age = request.user_age or profile.get("age") or 28
+        raw_age = request.user_age if request.user_age is not None else profile.get("age")
+        user_age: Optional[int] = int(raw_age) if raw_age else None
         user_role = request.user_role or profile.get("role") or "Software Engineer"
 
         # 1. Try LLM if API key is set
         if self.api_key:
-            llm_result = self._call_gemini_api(user_msg, user_id, user_name, user_age, user_role, request.conversation_history)
+            llm_result = self._call_gemini_api(
+                user_msg, user_id, user_name, user_age or 0, user_role, request.conversation_history
+            )
             if llm_result:
                 return llm_result
 
-        # 2. Deterministic, empathetic, human-like, age-aware rule engine
-        return self._rule_based_response(user_msg, user_id, user_name, user_age, user_role)
+        # 2. Deterministic, empathetic, human-like, age-aware rule engine with conversation memory
+        return self._rule_based_response(
+            user_msg, user_id, user_name, user_age, user_role, request.conversation_history or []
+        )
 
     def _call_gemini_api(
         self,
@@ -196,41 +202,87 @@ class VybeAIAssistant:
         text: str,
         user_id: str,
         user_name: str,
-        user_age: int,
-        user_role: str
+        user_age: Optional[int],
+        user_role: str,
+        history: Optional[List[ChatMessage]] = None
     ) -> ChatMessage:
-        """Empathetic, human-like, age-adaptive wellness consultation engine."""
+        """Empathetic, human-like, age-adaptive wellness consultation engine with conversation memory."""
         q = text.lower().strip()
         first_name = user_name.split()[0] if user_name and user_name != "there" else "there"
         now_str = datetime.utcnow().strftime("%Y-%m-%d")
 
-        # ---------------------------------------------------------
-        # Age-adapted guidance snippets
-        # ---------------------------------------------------------
-        if user_age < 30:
-            age_tone = f"At {user_age}, taking active mobility pauses now protects your spinal discs and prevents chronic repetitive strain as your career grows."
+        # Conversation memory across recent user messages (Rule 19)
+        past_user_text = " ".join(
+            m.content.lower() for m in (history or [])[-6:] if m.role == "user"
+        )
+        full_ctx = f"{past_user_text} {q}".strip()
+
+        is_beginner = bool(re.search(
+            r"\b(beginner|new to exercise|haven't exercised|never worked out|out of shape|sedentary|start slow)\b",
+            full_ctx
+        ))
+        reported_limitation = None
+        for lim_pat, lim_label in [
+            (r"\b(knee pain|bad knee|knee injury|sore knee)\b", "knee discomfort"),
+            (r"\b(back injury|slipped disc|sciatica|herniated)\b", "lower back sensitivity"),
+            (r"\b(shoulder injury|frozen shoulder|rotator cuff)\b", "shoulder limitation"),
+            (r"\b(pregnant|pregnancy|expecting)\b", "pregnancy"),
+            (r"\b(balance issue|unsteady|vertigo|dizzy lately)\b", "balance sensitivity"),
+        ]:
+            if re.search(lim_pat, full_ctx):
+                reported_limitation = lim_label
+                break
+
+        # Detect explicit age mentioned in conversation if profile age is unknown
+        effective_age = user_age
+        age_match = re.search(r"\b(?:i am|i'm|age is|aged)\s*(\d{2})\b", full_ctx)
+        if age_match:
+            stated = int(age_match.group(1))
+            if 13 <= stated <= 105:
+                effective_age = stated
+
+        age_badge = f" (age {effective_age})" if effective_age else ""
+        # Use conservative safe defaults when age is genuinely unknown (never invent an age in text)
+        if effective_age is not None and effective_age < 30:
+            age_tone = (
+                f"At {effective_age}, taking active mobility pauses now protects your spinal discs "
+                f"and prevents chronic repetitive strain as your career grows."
+            )
             stiffness_tip = "Dynamic shoulder rolls and wrist extensions work quickly to reset your posture."
             movement_tone = "an active, energizing movement break"
-        elif user_age < 50:
-            age_tone = f"At {user_age}, balanced ergonomic decompression for your cervical and lumbar spine is essential to relieve cumulative tension from long {user_role} sessions."
+        elif effective_age is not None and effective_age < 50:
+            age_tone = (
+                f"At {effective_age}, balanced ergonomic decompression for your cervical and lumbar spine "
+                f"is essential to relieve cumulative tension from long {user_role} sessions."
+            )
             stiffness_tip = "Gentle cervical alignment and scapular retractions relieve that built-up knotting."
             movement_tone = "a steady, restorative postural release"
-        else:
-            age_tone = f"At {user_age}, gentle, joint-friendly range of motion without sudden twisting provides safe, soothing relief for your joints and circulation."
+        elif effective_age is not None:
+            age_tone = (
+                f"At {effective_age}, gentle, joint-friendly range of motion without sudden twisting "
+                f"provides safe, soothing relief for your joints, balance, and circulation."
+            )
             stiffness_tip = "Slow, supported seated movements gently lubricate joint cartilage without strain."
             movement_tone = "a gentle, low-impact seated stretch"
+        else:
+            age_tone = (
+                f"Keeping movements controlled, gentle, and pain-free helps protect your joints "
+                f"and eases cumulative tension during {user_role} work."
+            )
+            stiffness_tip = "Gentle shoulder rolls and slow neck alignment release stiffness safely."
+            movement_tone = "a gentle, comfortable movement break"
 
         # ---------------------------------------------------------
         # 0. RED-FLAG SYMPTOM & MEDICAL SAFETY CHECK (Rule 12 & 13)
         # ---------------------------------------------------------
         has_red_flag = any(re.search(pat, q) for pat in [
-            r"\b(chest pain|chest pressure|heart attack|crushing chest)\b",
-            r"\b(can't breathe|cannot breathe|severe shortness of breath|gasping for air|struggling to breathe)\b",
-            r"\b(passed out|fainted|fainting|blacked out|loss of consciousness)\b",
-            r"\b(worst headache of my life|thunderclap headache|sudden explosive headache)\b",
-            r"\b(sudden numbness|numbness on one side|facial droop|slurred speech|can't speak|difficulty speaking)\b",
+            r"\b(chest pain|chest pressure|heart attack|crushing chest|tightness in chest)\b",
+            r"\b(can't breathe|cannot breathe|severe shortness of breath|shortness of breath|gasping for air|struggling to breathe)\b",
+            r"\b(passed out|fainted|fainting|blacked out|loss of consciousness|unconscious)\b",
+            r"\b(worst headache of my life|thunderclap headache|sudden explosive headache|severe headache|sudden headache)\b",
+            r"\b(sudden numbness|new weakness|numbness on one side|facial droop|slurred speech|can't speak|difficulty speaking|confusion|confused)\b",
             r"\b(sudden vision loss|sudden blindness|lost my vision)\b",
-            r"\b(severe dizziness and vomiting|uncontrolled bleeding)\b"
+            r"\b(severe dizziness|severe injury|broken bone|fracture|uncontrolled bleeding)\b"
         ])
         if has_red_flag:
             return ChatMessage(
@@ -239,10 +291,10 @@ class VybeAIAssistant:
                     f"⚠️ **Urgent Safety Alert for {first_name}**:\n\n"
                     f"That combination of symptoms can be serious and requires prompt professional medical evaluation. "
                     f"Please stop all physical activity immediately and sit or recline safely in a comfortable position.\n\n"
-                    f"If you are experiencing severe chest discomfort, sudden numbness, difficulty speaking, fainting, or sudden vision loss, "
-                    f"please seek urgent emergency medical care or contact your local emergency services (such as 911 / 112 / 108) immediately, "
-                    f"or ask someone nearby to assist you right now.\n\n"
-                    f"Your health and safety come first—do not attempt any exercise, workout, or stretching right now."
+                    f"If you are experiencing chest pain, severe shortness of breath, sudden numbness or weakness, confusion, "
+                    f"difficulty speaking, fainting, uncontrolled bleeding, or sudden vision loss, please seek urgent medical attention "
+                    f"or contact your local emergency services (911 / 112 / 108) immediately, or ask someone nearby to help you.\n\n"
+                    f"Do not attempt any exercise, workout, or stretching right now."
                 ),
                 suggested_actions=[
                     {"label": "Seek Urgent Medical Attention", "action": "navigate_dashboard"}
@@ -254,7 +306,7 @@ class VybeAIAssistant:
         # 1. PAIN RULE & INJURY SAFETY (Rule 10)
         # ---------------------------------------------------------
         if any(re.search(pat, q) for pat in [
-            r"\b(sharp pain|hurts when i|causes pain|pain during exercise|pain when stretching)\b",
+            r"\b(sharp pain|hurts when i|causes pain|pain during exercise|pain when stretching|worsening pain)\b",
             r"\b(push through the pain|should i push through|hurting a lot)\b",
             r"\b(knee hurts when|shoulder hurts when|back is shooting pain)\b"
         ]):
@@ -263,17 +315,35 @@ class VybeAIAssistant:
                 content=(
                     f"Please pause right there, {first_name}. **The Pain Rule**: If any movement or stretch causes sharp, shooting, or worsening pain, "
                     f"you should STOP or modify it immediately.\n\n"
-                    f"Never attempt to 'push through' sharp joint or nerve pain. While mild muscular effort or gentle release is normal, "
-                    f"pain is your body's signal to protect itself from injury.\n\n"
+                    f"Never attempt to 'push through' sharp joint or nerve pain. While mild muscular effort or gentle warmth is normal, "
+                    f"sharp or escalating pain is your body's protective warning signal.\n\n"
                     f"💡 **Safe Next Step**:\n"
                     f"1. Stop the aggravating movement immediately.\n"
                     f"2. Rest in a neutral, supported position.\n"
-                    f"3. If the pain is sharp, swollen, or does not settle with rest, please have it evaluated by a doctor or physiotherapist.\n\n"
-                    f"Would you prefer a completely zero-movement breathing exercise like **Mind Reset (1m)** or resting with **HydrateMate**?"
+                    f"3. If pain is severe, accompanied by swelling, or persists, please consult a doctor or physiotherapist.\n\n"
+                    f"Would you prefer a zero-movement **Mind Reset (1m)** breathing pause or resting with **HydrateMate**?"
                 ),
                 suggested_activity_id="mindreset",
                 suggested_actions=[
                     {"label": "1m Mind Reset (Zero Movement)", "action": "start_mindreset"},
+                    {"label": "Drink Water (HydrateMate)", "action": "start_hydratemate"}
+                ],
+                source="rule_engine"
+            )
+
+        # Pregnancy safety check (Rule 11 & 20)
+        if re.search(r"\b(pregnant|pregnancy|expecting a baby)\b", q):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Congratulations, {first_name}! 🌿 Because pregnancy changes joint laxity, balance, and cardiovascular load, "
+                    f"it's always safest to check with your doctor or obstetrician before starting new exercise routines.\n\n"
+                    f"Right now at your desk, gentle hydration (**HydrateMate**) and relaxed breathing (**Mind Reset - 1m**) are safe, calming ways to rest. "
+                    f"If cleared by your doctor, comfortable walking at your own pace can also feel refreshing."
+                ),
+                suggested_activity_id="mindreset",
+                suggested_actions=[
+                    {"label": "1m Mind Reset (Calm Breathing)", "action": "start_mindreset"},
                     {"label": "Drink Water (HydrateMate)", "action": "start_hydratemate"}
                 ],
                 source="rule_engine"
@@ -285,9 +355,7 @@ class VybeAIAssistant:
         if re.search(r"\b(hey bro|sup bro|what('s| is) up bro|yo bro|hey dude|what are you doing)\b", q):
             return ChatMessage(
                 role="assistant",
-                content=(
-                    f"I'm right here 😄 Ready to help! What's going on, {first_name}?"
-                ),
+                content=f"I'm right here 😄 Ready to help! What's going on, {first_name}?",
                 suggested_actions=[
                     {"label": "Just saying hi!", "action": "start_eyecare"},
                     {"label": "Feeling stiff (2m Desk Yoga)", "action": "start_deskyoga"},
@@ -301,9 +369,9 @@ class VybeAIAssistant:
                 role="assistant",
                 content=(
                     f"Happens to everyone 😄 Let's definitely not make it a huge or tiring workout! "
-                    f"On low-energy days as a {user_role}, even a super-easy 1-minute breathing pause or looking out the window for 20 seconds "
-                    f"resets your cognitive rhythm without breaking any sweat.\n\n"
-                    f"Want to do a super-easy 1-minute Mind Reset or just relax your eyes?"
+                    f"On low-energy days, even a super-easy 1-minute breathing pause or looking out the window for 20 seconds "
+                    f"resets your focus without breaking any sweat.\n\n"
+                    f"Want an easy 1-minute Mind Reset or a quick 20-second eye rest?"
                 ),
                 suggested_activity_id="mindreset",
                 suggested_actions=[
@@ -314,15 +382,86 @@ class VybeAIAssistant:
             )
 
         # ---------------------------------------------------------
-        # 3. HINDI / HINGLISH SUPPORT (Rule 25)
+        # 3. MULTILINGUAL SUPPORT: MARATHI, HINDI (DEVANAGARI & HINGLISH) (Rule 25)
         # ---------------------------------------------------------
+        # A. Marathi (Roman & Devanagari)
+        if any(re.search(pat, q) for pat in [
+            r"\b(kasa ahes|kashi ahes|kay challay|kay kartoy|kay karte|kasa ahat)\b",
+            r"\b(mala path dukhte|kamar dukhte|man dukhte|doke dukhtay|khup thaklo|khup thakle|kay vyayam karu|vyayam sanga)\b",
+            r"(कसा आहेस|कशी आहेस|काय चाललंय|पाठीत दुख|कंबर दुख|मान दुख|डोके दुख|थकलो|थकले|व्यायाम)"
+        ]):
+            if re.search(r"(kasa ahes|kashi ahes|kay challay|kay kartoy|kasa ahat|कसा आहेस|कशी आहेस|काय चाललंय)", q):
+                return ChatMessage(
+                    role="assistant",
+                    content=(
+                        f"मी एकदम मस्त आहे, {first_name}! 😄 तुम्ही कसे आहात? काम कसं चाललंय?\n\n"
+                        f"एक {user_role} म्हणून सतत स्क्रीनसमोर बसल्याने मान, कंबर किंवा डोळ्यांवर ताण येऊ शकतो. "
+                        f"तुमची तब्येत आणि एनर्जी आत्ता कशी आहे?"
+                    ),
+                    suggested_actions=[
+                        {"label": "20s EyeCare करा", "action": "start_eyecare"},
+                        {"label": "2m Desk Yoga करा", "action": "start_deskyoga"},
+                        {"label": "1m Mind Reset", "action": "start_mindreset"}
+                    ],
+                    source="rule_engine"
+                )
+            if re.search(r"(doke dukhtay|डोके दुख|डोळे)", q):
+                return ChatMessage(
+                    role="assistant",
+                    content=(
+                        f"अरेरे, डोके किंवा डोळे दुखत आहेत का, {first_name}? सतत स्क्रीनकडे पाहिल्यामुळे डोळ्यांवर ताण (eye strain) आणि मानेत तणाव येऊ शकतो.\n\n"
+                        f"💡 **तात्काळ उपाय**:\n"
+                        f"1. थोडा वेळ स्क्रीनपासून नजर बाजूला घ्या आणि २० फूट लांब पहा (**EyeCare - 20s**).\n"
+                        f"2. एक ग्लास स्वच्छ पाणी प्या (**HydrateMate**).\n"
+                        f"3. खांदे हळुवार मागे फिरवा. तीव्र त्रास असल्यास डॉक्टरांचा सल्ला घ्या."
+                    ),
+                    suggested_activity_id="eyecare",
+                    suggested_actions=[
+                        {"label": "20s EyeCare सुरू करा", "action": "start_eyecare"},
+                        {"label": "पाणी प्या (HydrateMate)", "action": "start_hydratemate"}
+                    ],
+                    source="rule_engine"
+                )
+            if re.search(r"(path dukhte|kamar dukhte|man dukhte|पाठीत दुख|कंबर दुख|मान दुख|vyayam|व्यायाम)", q):
+                return ChatMessage(
+                    role="assistant",
+                    content=(
+                        f"समजलं {first_name}! सतत खुर्चीत बसून काम केल्याने पाठ, कंबर आणि मानेचे स्नायू आखडतात.\n\n"
+                        f"💡 **तुमच्यासाठी सोपा आणि सुरक्षित व्यायाम (2 मिनिटे)**:\n"
+                        f"• खुर्चीवर ताठ बसा आणि खांदे हळुवार ५ वेळा मागे फिरवा.\n"
+                        f"• हात डोक्यावर नेऊन पाठीचा कणा हलकासा ताणून घ्या (**Desk Yoga - 2m**).\n"
+                        f"• कोणतीही तीक्ष्ण वेदना झाल्यास लगेच थांबा."
+                    ),
+                    suggested_activity_id="deskyoga",
+                    suggested_actions=[
+                        {"label": "2m Desk Yoga सुरू करा", "action": "start_deskyoga"},
+                        {"label": "5m Walk Break घ्या", "action": "start_walkbreak"}
+                    ],
+                    source="rule_engine"
+                )
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"हरकत नाही {first_name}! थकवा जाणवल्यास जास्त जड व्यायाम करण्याची गरज नाही 😄\n\n"
+                    f"एक ग्लास पाणी प्या आणि १ मिनिट शांत श्वसन (**Mind Reset**) करा — लगेच फ्रेश वाटेल!"
+                ),
+                suggested_activity_id="mindreset",
+                suggested_actions=[
+                    {"label": "1m Mind Reset सुरू करा", "action": "start_mindreset"},
+                    {"label": "पाणी प्या (HydrateMate)", "action": "start_hydratemate"}
+                ],
+                source="rule_engine"
+            )
+
+        # B. Hindi (Devanagari & Roman Hinglish)
         if any(re.search(pat, q) for pat in [
             r"\b(kaisa hai|kaise ho|kya chal raha|kya kar rahe|kya haal hai|kaisa chal raha)\b",
             r"\b(bohot thak gaya|thak gaya hu|thakan ho rahi|neend aa rahi)\b",
             r"\b(kamar dard|peeth dard|gardan dard|sar dard|aankhein dukh)\b",
-            r"\b(man nahi kar raha|aaj aalas aa raha|kuch easy batao)\b"
+            r"\b(man nahi kar raha|aaj aalas aa raha|kuch easy batao)\b",
+            r"(कैसे हो|कैसी हो|क्या हाल|कमर दर्द|पीठ दर्द|सिर दर्द|गर्दन दर्द|बहुत थक|व्यायाम बता)"
         ]):
-            if re.search(r"\b(kaisa hai|kaise ho|kya chal raha|kya haal|kya kar rahe)\b", q):
+            if re.search(r"(kaisa hai|kaise ho|kya chal raha|kya haal|kya kar rahe|कैसे हो|कैसी हो|क्या हाल)", q):
                 return ChatMessage(
                     role="assistant",
                     content=(
@@ -337,16 +476,16 @@ class VybeAIAssistant:
                     ],
                     source="rule_engine"
                 )
-            if re.search(r"\b(kamar dard|peeth dard|back pain)\b", q):
+            if re.search(r"(kamar dard|peeth dard|gardan dard|back pain|कमर दर्द|पीठ दर्द|गर्दन दर्द|व्यायाम)", q):
                 return ChatMessage(
                     role="assistant",
                     content=(
-                        f"Arey, kamar mein dard ho raha hai? Main samajh sakta hu, {first_name}. "
-                        f"Kursi par lagataar baithne se hip flexors tight ho jaate hain aur lower back par compressive load badhta hai.\n\n"
+                        f"Arey, kamar ya gardan mein dard ho raha hai? Main samajh sakta hu, {first_name}. "
+                        f"Kursi par lagataar baithne se hip flexors tight ho jaate hain aur lower back par load badhta hai.\n\n"
                         f"💡 **Simple Tareeka**:\n"
-                        f"Chair par seedhe baithiye aur halka sa pelvic stretch aur spinal lengthening kijiye (Desk Yoga - 2 min). "
+                        f"Chair par seedhe baithiye aur halka sa pelvic stretch aur shoulder rolls kijiye (Desk Yoga - 2 min). "
                         f"Uske baad 5 minute walk karne se kaafi aaram milega.\n\n"
-                        f"Dhayan rahe, koi bhi sharp ya dard dene wala movement na karein!"
+                        f"Dhyan rahe, koi bhi sharp ya dard dene wala movement na karein!"
                     ),
                     suggested_activity_id="deskyoga",
                     suggested_actions=[
@@ -355,21 +494,37 @@ class VybeAIAssistant:
                     ],
                     source="rule_engine"
                 )
-            if re.search(r"\b(thak gaya|neend|energy kam|aalas)\b", q):
+            if re.search(r"(sar dard|सिर दर्द)", q):
                 return ChatMessage(
                     role="assistant",
                     content=(
-                        f"Koi baat nahi, {first_name}! Aalas ya thakan aana normal hai 😄\n\n"
-                        f"Zyada heavy exercise nahi karenge. Bas 1 glass thanda paani peeyiye (HydrateMate) aur 1 minute ka shaant "
-                        f"Mind Reset breathing pause lijiye. Dimaag ekdum fresh ho jaayega!"
+                        f"Sar dard mein screen se thoda break lena bahut zaroori hai, {first_name}.\n\n"
+                        f"💡 **Aaram ke liye**:\n"
+                        f"1. Screen se nazar hata kar 20 second door dekhein (**EyeCare**).\n"
+                        f"2. Ek glass paani peeyiye (**HydrateMate**).\n"
+                        f"3. Kandhon ko dheere-dheere peeche ghumayein. Tez dard ho toh doctor se salah lein."
                     ),
-                    suggested_activity_id="mindreset",
+                    suggested_activity_id="eyecare",
                     suggested_actions=[
-                        {"label": "1m Mind Reset", "action": "start_mindreset"},
-                        {"label": "Paani Peeyo (HydrateMate)", "action": "start_hydratemate"}
+                        {"label": "20s EyeCare", "action": "start_eyecare"},
+                        {"label": "HydrateMate", "action": "start_hydratemate"}
                     ],
                     source="rule_engine"
                 )
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Koi baat nahi, {first_name}! Aalas ya thakan aana normal hai 😄\n\n"
+                    f"Zyada heavy exercise nahi karenge. Bas 1 glass thanda paani peeyiye (HydrateMate) aur 1 minute ka shaant "
+                    f"Mind Reset breathing pause lijiye. Dimaag ekdum fresh ho jaayega!"
+                ),
+                suggested_activity_id="mindreset",
+                suggested_actions=[
+                    {"label": "1m Mind Reset", "action": "start_mindreset"},
+                    {"label": "Paani Peeyo (HydrateMate)", "action": "start_hydratemate"}
+                ],
+                source="rule_engine"
+            )
 
         # ---------------------------------------------------------
         # 4. HEADACHES & SCREEN DISCOMFORT (DO NOT JUMP TO EXERCISE - Rule 6 & 9)
@@ -405,40 +560,140 @@ class VybeAIAssistant:
             )
 
         # ---------------------------------------------------------
-        # 5. "WHAT EXERCISE SHOULD I DO?" / "GIVE ME AN EXERCISE" (Rule 7, 8, 15)
+        # 5. PERSONALIZED EXERCISE / WORKOUT / STRENGTH / BALANCE (Rule 3, 7, 8, 15, 18, 19)
         # ---------------------------------------------------------
         if any(re.search(pat, q) for pat in [
-            r"\b(what exercise should i do|give me an exercise|suggest an exercise|what should i do)\b",
-            r"\b(give me a workout|suggest a workout|what workout)\b"
+            r"\b(what exercise should i do|what should i do|what workout)\b",
+            r"\b(give me|suggest|recommend)\s+(a|an|some)\s+([a-z0-9_-]+\s+)*(exercise|workout|routine|stretch)\b",
+            r"\b(balance exercise|improve balance|strength exercise|strength workout|chair squat|wall push)\b"
         ]):
-            if user_age < 30:
-                rec_title = "Desk Yoga & Active Spinal Elongation"
-                rec_steps = "• Sit tall with feet flat.\n• Roll shoulders backward 8–10 times.\n• Interlace fingers overhead, breathe in, and gently lengthen your spine.\n• Extend arms forward and gently flex fingers up and down for 20 seconds."
-                rec_dur = "2 minutes"
-            elif user_age < 50:
-                rec_title = "Ergonomic Posture Reset & Cervical Decompression"
-                rec_steps = "• Sit comfortably against your backrest.\n• Gently draw chin back (cervical retraction) without tilting head.\n• Slowly roll shoulders in smooth backward circles.\n• Squeeze shoulder blades gently for 5 seconds to open your chest."
-                rec_dur = "2 minutes"
+            wants_balance = bool(re.search(r"\b(balance|stability|fall prevention|healthy aging)\b", q))
+            wants_strength = bool(re.search(r"\b(strength|stronger|muscle|push.?up|squat|resistance)\b", q))
+
+            # Safety & Age-Aware + Memory-Aware selection (Rule 3, 19, 26)
+            if (effective_age is not None and effective_age >= 50) or reported_limitation or is_beginner:
+                if wants_balance:
+                    rec_title = "Supported Single-Leg Balance & Heel-to-Toe Walk"
+                    rec_steps = (
+                        "• Stand next to a sturdy chair or counter with one hand lightly resting for support.\n"
+                        "• Shift weight onto one foot and hold for 10 seconds, then switch sides.\n"
+                        "• Walk slowly heel-to-toe along a straight line beside a wall for 8–10 steps."
+                    )
+                    rec_dur = "2–3 minutes"
+                elif wants_strength:
+                    rec_title = "Chair Squats & Wall Push-Ups (Low-Impact Strength)"
+                    rec_steps = (
+                        "• **Wall Push-Ups**: Stand arm's-length from a wall, place palms flat at chest height, slowly bend elbows and press back (6–8 slow reps).\n"
+                        "• **Chair Squats**: Stand in front of a sturdy chair, lower gently until lightly tapping the seat, then stand smoothly (5–8 reps)."
+                    )
+                    rec_dur = "3 minutes"
+                else:
+                    rec_title = "Gentle Supported Joint Mobility & Seated Stretching"
+                    rec_steps = (
+                        "• Sit comfortably with your back supported.\n"
+                        "• Slowly roll shoulders backward 5 times.\n"
+                        "• Gently tilt ear toward shoulder only within your pain-free range.\n"
+                        "• Take 3 slow, deep diaphragmatic breaths."
+                    )
+                    rec_dur = "2 minutes"
+            elif effective_age is not None and effective_age < 30 and not reported_limitation:
+                if wants_strength:
+                    rec_title = "Bodyweight Squats, Wall Push-Ups & Desk Mobility"
+                    rec_steps = (
+                        "• **Bodyweight Squats**: 10–12 controlled squats keeping chest lifted and knees tracking over toes.\n"
+                        "• **Wall or Desk Push-Ups**: 8–10 smooth repetitions.\n"
+                        "• Finish with 30 seconds of shoulder rolls and wrist extensions."
+                    )
+                    rec_dur = "3 minutes"
+                else:
+                    rec_title = "Desk Yoga & Active Spinal Elongation"
+                    rec_steps = (
+                        "• Sit tall with feet flat.\n"
+                        "• Roll shoulders backward 8–10 times.\n"
+                        "• Interlace fingers overhead, breathe in, and gently lengthen your spine.\n"
+                        "• Extend arms forward and gently flex fingers up and down for 20 seconds."
+                    )
+                    rec_dur = "2 minutes"
             else:
-                rec_title = "Gentle Supported Joint Mobility & Breathing"
-                rec_steps = "• Sit comfortably with back fully supported.\n• Slowly roll shoulders backward 5 times.\n• Gently tilt ear toward shoulder only within your pain-free range.\n• Take 3 slow, deep diaphragmatic breaths."
+                rec_title = "Ergonomic Posture Reset & Controlled Mobility"
+                rec_steps = (
+                    "• Sit comfortably against your backrest.\n"
+                    "• Gently draw chin back (cervical retraction) without tilting head.\n"
+                    "• Slowly roll shoulders in smooth backward circles (6–8 reps).\n"
+                    "• Squeeze shoulder blades gently for 5 seconds to open your chest."
+                )
                 rec_dur = "2 minutes"
+
+            memory_notes = []
+            if is_beginner:
+                memory_notes.append("keeping it beginner-friendly")
+            if reported_limitation:
+                memory_notes.append(f"respecting your reported {reported_limitation}")
+            mem_clause = f" ({', '.join(memory_notes)})" if memory_notes else ""
+
+            missing_age_q = (
+                " Also, could you share your general activity level or any joint limitations so I can tailor future suggestions even better?"
+                if effective_age is None else ""
+            )
 
             return ChatMessage(
                 role="assistant",
                 content=(
-                    f"Since you're working as a {user_role} (age {user_age}), let's keep this session safe, comfortable, and tailored to you.\n\n"
-                    f"1. **Understanding your day**: Continuous computer work places static load on your neck, spine, and eyes.\n\n"
+                    f"Since you're working as a {user_role}{age_badge}, let's keep this safe, simple, and tailored to you{mem_clause}.\n\n"
+                    f"1. **Understanding your day**: Continuous desk work places static load on your joints, posture, and circulation.\n\n"
                     f"2. **Recommendation**: **{rec_title}**\n\n"
                     f"3. **How to do it**:\n{rec_steps}\n\n"
-                    f"4. **Duration**: {rec_dur}\n\n"
-                    f"5. **Safety**: Move only within your comfortable range. If any movement causes pain, stop immediately.\n\n"
-                    f"How does that feel, {first_name}, or would you prefer a 5-minute walk break instead?"
+                    f"4. **Duration / Reps**: {rec_dur}\n\n"
+                    f"5. **Safety (Pain Rule)**: Move only within your comfortable range. If any movement causes sharp or worsening pain, stop immediately.\n\n"
+                    f"How does that feel, {first_name}? Would you prefer a gentle 5-minute walk instead?{missing_age_q}"
                 ),
                 suggested_activity_id="deskyoga",
                 suggested_actions=[
                     {"label": f"Start {rec_dur} Desk Yoga", "action": "start_deskyoga"},
                     {"label": "5m Walk Break Instead", "action": "start_walkbreak"}
+                ],
+                source="rule_engine"
+            )
+
+        # ---------------------------------------------------------
+        # 5B. SLEEP / NUTRITION / LIFESTYLE GOALS (Rule 4, 11, 18)
+        # ---------------------------------------------------------
+        if re.search(r"\b(sleep|insomnia|can't sleep|cannot sleep|better sleep|bedtime|trouble sleeping)\b", q):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"Getting restorative sleep makes such a big difference to how your body and mind feel, {first_name}. "
+                    f"Bright late-night screens and lingering workday tension can sometimes make it harder for your nervous system to wind down.\n\n"
+                    f"💡 **Gentle Evening Wind-Down Tips**:\n"
+                    f"• Dim bright monitors 30–60 minutes before bed and switch to warm lighting.\n"
+                    f"• Try slow, calm breathing (**Mind Reset - 1m**) with longer exhales to signal your nervous system it's safe to rest.\n"
+                    f"• Avoid intense workouts right before bed; gentle stretching feels better.\n\n"
+                    f"*If sleep difficulties persist for weeks or cause severe daytime fatigue, consider speaking with a healthcare professional.*\n\n"
+                    f"Would you like to try a calm 1-minute breathing pause right now?"
+                ),
+                suggested_activity_id="mindreset",
+                suggested_actions=[
+                    {"label": "1m Mind Reset (Calm Breathing)", "action": "start_mindreset"}
+                ],
+                source="rule_engine"
+            )
+
+        if re.search(r"\b(nutrition|diet|what should i eat|healthy food|healthy snack|weight loss|weight management)\b", q):
+            return ChatMessage(
+                role="assistant",
+                content=(
+                    f"That's a great wellness habit to think about, {first_name}! While I'm not a replacement for a registered dietitian or doctor, "
+                    f"I can share simple everyday wellness principles for steady desk energy.\n\n"
+                    f"💡 **General Desk Nutrition & Energy Tips**:\n"
+                    f"• **Hydrate first**: Mild dehydration often masquerades as hunger or afternoon fatigue (**HydrateMate**).\n"
+                    f"• **Balanced fuel**: Pair fiber-rich foods (fruit, veggies, whole grains) with protein or healthy fats (nuts, yogurt, lentils) to avoid energy crashes.\n"
+                    f"• **Consistent movement**: Combining balanced meals with brief **Walk Breaks** supports sustainable weight and energy management.\n\n"
+                    f"What specific wellness goal are you focusing on right now—steady workday energy, posture, or general fitness?"
+                ),
+                suggested_activity_id="hydratemate",
+                suggested_actions=[
+                    {"label": "Drink Water (HydrateMate)", "action": "start_hydratemate"},
+                    {"label": "5m WalkBreak", "action": "start_walkbreak"}
                 ],
                 source="rule_engine"
             )
@@ -590,7 +845,7 @@ class VybeAIAssistant:
                 role="assistant",
                 content=(
                     f"I'm VYBE! 🌿 Your personal AI workplace wellness companion.\n\n"
-                    f"I'm designed specifically to look after your physical and mental health while you work as a **{user_role}** (age {user_age}). "
+                    f"I'm designed specifically to look after your physical and mental health while you work as a **{user_role}**{age_badge}. "
                     f"You can talk to me just like a human: tell me if your neck is stiff, your lower back aches, your eyes burn, or you're feeling stressed, "
                     f"and I'll explain the biomechanical reason and guide you through quick, age-appropriate micro-resets.\n\n"
                     f"How can I help you feel better right now, {first_name}?"
@@ -629,7 +884,7 @@ class VybeAIAssistant:
                 role="assistant",
                 content=(
                     f"Hello {first_name}! 👋 Great to see you!\n\n"
-                    f"I see you're logged in as a **{user_role}** (age {user_age}). How are you doing today? "
+                    f"I see you're logged in as a **{user_role}**{age_badge}. How are you doing today? "
                     f"How is your body feeling—any tightness in your neck, lower back, or eyes, or are you feeling energized?"
                 ),
                 suggested_actions=[
@@ -688,7 +943,7 @@ class VybeAIAssistant:
                     f"🔍 **What's happening biomechanically**:\n"
                     f"When you stay seated in an office chair, your hip flexors remain in a shortened, contracted state while your glutes remain inactive. "
                     f"This creates an anterior pelvic tilt that multiplies the compressive load on your L4-L5 lumbar discs.\n\n"
-                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"💡 **Age-Suitable Remedy for You{age_badge}**:\n"
                     f"{age_tone}\n"
                     f"I recommend a 2-minute seated **Desk Yoga** sequence with gentle pelvic tilts and seated spinal lengthening to decompress your lumbar vertebrae, "
                     f"followed by a quick walk to restore hip mobility."
@@ -712,7 +967,7 @@ class VybeAIAssistant:
                     f"🔍 **What's happening biomechanically**:\n"
                     f"For every inch your head tilts forward toward your screen, the effective gravitational weight of your head on your cervical spine increases by 10 to 12 lbs. "
                     f"At a standard desk slouch, your upper trapezius and levator scapulae muscles are constantly bracing against roughly 30–40 lbs of continuous load.\n\n"
-                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"💡 **Age-Suitable Remedy for You{age_badge}**:\n"
                     f"{stiffness_tip} {age_tone}\n"
                     f"Let's do **Desk Yoga (2 minutes)** right now from your chair: slow backward shoulder rolls to open the chest, followed by gentle lateral neck releases."
                 ),
@@ -735,7 +990,7 @@ class VybeAIAssistant:
                     f"🔍 **What's happening biomechanically**:\n"
                     f"When we look intently at code or high-contrast displays, our natural blink rate drops from 15–20 times per minute down to just 5. "
                     f"This causes the cornea's protective tear film to evaporate, creating dry burning sensations, while the ciliary muscles inside your eyes remain locked in a static near-focus state.\n\n"
-                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"💡 **Age-Suitable Remedy for You{age_badge}**:\n"
                     f"The science-backed **20-20-20 EyeCare Rule** (20 seconds). Looking 20 feet away allows your ciliary focusing muscles to fully disengage and relax into their natural resting state.\n\n"
                     f"Take a moment to look out the window or across the room, and take a sip of water to rehydrate your mucous membranes."
                 ),
@@ -757,7 +1012,7 @@ class VybeAIAssistant:
                     f"I hear you, {first_name}. Typing and mouse friction can really strain the small flexor tendons and median nerve in your wrists.\n\n"
                     f"🔍 **What's happening biomechanically**:\n"
                     f"Repeated keystrokes with pronated wrists cause micro-friction inside the carpal tunnel, reducing blood flow and building inflammation in the finger tendons.\n\n"
-                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"💡 **Age-Suitable Remedy for You{age_badge}**:\n"
                     f"{age_tone}\n"
                     f"I recommend a 2-minute seated **Desk Yoga Wrist & Forearm Release**: gentle wrist circles, finger flexes, and prayer stretches to restore synovial fluid circulation."
                 ),
@@ -778,7 +1033,7 @@ class VybeAIAssistant:
                     f"Take a slow, gentle breath with me, {first_name}. High-pressure deadlines and demanding tasks can quietly kick our nervous system into intense fight-or-flight mode.\n\n"
                     f"🔍 **What's happening cognitively**:\n"
                     f"Mental stress elevates cortisol and prompts shallow chest breathing. This sends alarm signals to your amygdala, reducing prefrontal cognitive clarity and making problem solving feel much harder.\n\n"
-                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"💡 **Age-Suitable Remedy for You{age_badge}**:\n"
                     f"A 1-minute guided **Mind Reset** with 4-4 box breathing. Extending your exhales stimulates the vagus nerve, which physiologically slows your heart rate, relaxes arterial tone, and restores calm focus in just 60 seconds."
                 ),
                 suggested_activity_id="mindreset",
@@ -816,7 +1071,7 @@ class VybeAIAssistant:
                     f"I feel you, {first_name}. That heavy afternoon slump or mental fog is your body's natural signal that blood circulation has slowed down after hours in a chair.\n\n"
                     f"🔍 **What's happening biomechanically**:\n"
                     f"Prolonged static posture allows venous blood to pool in your lower extremities, reducing oxygen delivery to the cerebral cortex.\n\n"
-                    f"💡 **Age-Suitable Remedy for You (Age {user_age})**:\n"
+                    f"💡 **Age-Suitable Remedy for You{age_badge}**:\n"
                     f"A **5-Minute Walk Break** is the fastest natural way to reactivate the calf muscle pump and flood your brain with oxygen, followed by a fresh glass of water with **HydrateMate**."
                 ),
                 suggested_activity_id="walkbreak",
@@ -884,7 +1139,7 @@ class VybeAIAssistant:
         return ChatMessage(
             role="assistant",
             content=(
-                f"I hear you, {first_name}. As a **{user_role}** (age {user_age}), long stretches of computer work can silently strain your body and mind in different ways.\n\n"
+                f"I hear you, {first_name}. As a **{user_role}**{age_badge}, long stretches of computer work can silently strain your body and mind in different ways.\n\n"
                 f"{age_tone}\n\n"
                 f"Which reset would feel best for you right now?\n"
                 f"• **Desk Yoga (2m)**: Release stiffness in your neck, back, and wrists.\n"

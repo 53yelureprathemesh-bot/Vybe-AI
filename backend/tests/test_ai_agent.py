@@ -199,3 +199,79 @@ def test_chat_hinglish_response():
     res = assistant.process_chat(req)
     assert "badhiya" in res.content.lower() or "mast" in res.content.lower()
     assert "Prajakta" in res.content
+
+def test_chat_marathi_response():
+    """Verify natural Marathi greeting and back-pain responses."""
+    req_greet = ChatRequest(
+        user_id="user_prajakta",
+        message="kasa ahes, kay challay?",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res_greet = assistant.process_chat(req_greet)
+    assert "Prajakta" in res_greet.content
+    assert "मस्त" in res_greet.content
+
+    req_pain = ChatRequest(
+        user_id="user_prajakta",
+        message="mala path dukhte",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer"
+    )
+    res_pain = assistant.process_chat(req_pain)
+    assert res_pain.suggested_activity_id == "deskyoga"
+    assert "Desk Yoga" in res_pain.content
+
+def test_chat_conversation_memory_beginner_limitation():
+    """Verify assistant remembers beginner status and knee limitation across turns."""
+    from models import ChatMessage
+    req = ChatRequest(
+        user_id="user_prajakta",
+        message="Give me a strength workout",
+        user_name="Prajakta",
+        user_age=25,
+        user_role="Software Engineer",
+        conversation_history=[
+            ChatMessage(role="user", content="I'm a beginner and I have knee pain lately.")
+        ]
+    )
+    res = assistant.process_chat(req)
+    assert "beginner-friendly" in res.content.lower()
+    assert "knee discomfort" in res.content.lower()
+    assert "chair squats" in res.content.lower() or "wall push-ups" in res.content.lower()
+
+def test_chat_sleep_and_nutrition_guidance():
+    """Verify calm sleep and nutrition wellness guidance."""
+    res_sleep = assistant.process_chat(ChatRequest(
+        user_id="user_prajakta",
+        message="I have trouble sleeping after working late on my laptop",
+        user_name="Prajakta",
+        user_age=25
+    ))
+    assert res_sleep.suggested_activity_id == "mindreset"
+    assert "wind-down" in res_sleep.content.lower() or "screen" in res_sleep.content.lower()
+
+    res_nutr = assistant.process_chat(ChatRequest(
+        user_id="user_prajakta",
+        message="What should I eat for healthy energy while working?",
+        user_name="Prajakta",
+        user_age=25
+    ))
+    assert res_nutr.suggested_activity_id == "hydratemate"
+    assert "dietitian" in res_nutr.content.lower()
+
+def test_chat_unknown_age_never_invented():
+    """Verify unknown age is never invented when missing from profile."""
+    import uuid
+    req = ChatRequest(
+        user_id=f"unknown_guest_{uuid.uuid4().hex[:8]}",
+        message="Give me an exercise",
+        user_name="Guest",
+        user_age=None,
+        user_role="Analyst"
+    )
+    res = assistant.process_chat(req)
+    assert "age 28" not in res.content.lower()
+    assert "activity level" in res.content.lower() or "limitations" in res.content.lower()
