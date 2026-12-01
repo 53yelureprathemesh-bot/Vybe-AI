@@ -47,7 +47,7 @@ export const JourneyAnalyticsView: React.FC<JourneyAnalyticsViewProps> = ({
   onStartActivity,
   onNavigate
 }) => {
-  const [timeframe, setTimeframe] = useState<'today' | '7days' | '30days' | 'all'>('7days');
+  const [timeframe, setTimeframe] = useState<'today' | '7days' | '30days' | 'all'>('all');
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
   const [allHistory, setAllHistory] = useState<ActivityRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -60,6 +60,13 @@ export const JourneyAnalyticsView: React.FC<JourneyAnalyticsViewProps> = ({
 
   useEffect(() => {
     loadData();
+    const onSync = () => loadData();
+    window.addEventListener('vybe-data-updated', onSync);
+    window.addEventListener('storage', onSync);
+    return () => {
+      window.removeEventListener('vybe-data-updated', onSync);
+      window.removeEventListener('storage', onSync);
+    };
   }, [timeframe, userId]);
 
   const loadData = async () => {

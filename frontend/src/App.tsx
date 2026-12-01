@@ -170,6 +170,31 @@ export const App: React.FC = () => {
   useEffect(() => {
     refreshData(currentUser.user_id);
     loadInitialRecommendation(currentUser.user_id);
+    api.getPreferences(currentUser.user_id).then((prefs) => {
+      if (prefs?.reminder_interval_min) {
+        screenTracker.setThreshold(prefs.reminder_interval_min);
+      }
+    }).catch(() => {});
+
+    const onSync = () => {
+      refreshData(currentUser.user_id);
+    };
+    const onStorageSync = (e: StorageEvent) => {
+      if (e.key === 'vybe_user' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed && parsed.user_id) setCurrentUser(parsed);
+        } catch {}
+      } else if (!e.key || e.key.startsWith('vybe_hist_')) {
+        refreshData(currentUser.user_id);
+      }
+    };
+    window.addEventListener('vybe-data-updated', onSync);
+    window.addEventListener('storage', onStorageSync);
+    return () => {
+      window.removeEventListener('vybe-data-updated', onSync);
+      window.removeEventListener('storage', onStorageSync);
+    };
   }, [currentUser.user_id]);
 
   const refreshData = async (userId: string = currentUser.user_id) => {
@@ -355,11 +380,11 @@ export const App: React.FC = () => {
           )}
 
           {currentSection === 'planner' && (
-            <PlannerView onStartActivity={handleStartActivity} />
+            <PlannerView user={currentUser} onStartActivity={handleStartActivity} />
           )}
 
           {currentSection === 'relaxation' && (
-            <RelaxationZoneView onStartActivity={handleStartActivity} />
+            <RelaxationZoneView user={currentUser} onStartActivity={handleStartActivity} />
           )}
 
           {currentSection === 'journey' && (
@@ -370,7 +395,12 @@ export const App: React.FC = () => {
             />
           )}
 
-          {currentSection === 'settings' && <SettingsView />}
+          {currentSection === 'settings' && (
+            <SettingsView
+              user={currentUser}
+              onDataChanged={() => refreshData(currentUser.user_id)}
+            />
+          )}
         </main>
       </div>
 

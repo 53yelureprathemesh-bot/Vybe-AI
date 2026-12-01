@@ -42,23 +42,27 @@ export const ChatAssistantView: React.FC<ChatAssistantViewProps> = ({
   }, [user]);
 
   const activeUser = user || profile;
+  const userId = activeUser?.user_id || 'default_user';
   const userName = activeUser?.name ? activeUser.name.split(' ')[0] : 'there';
   const userAge = activeUser?.age || 28;
   const userRole = activeUser?.role || 'Software Engineer';
 
-  const defaultGreeting: ChatMessage = {
+  const makeDefaultGreeting = (name: string, age: number, role: string): ChatMessage => ({
     role: 'assistant',
-    content: `Hello ${userName}! 👋 I'm VYBE, your workplace wellness companion.
+    content: `Hello ${name}! 👋 I'm VYBE, your workplace wellness companion.
 
-I see you're logged in as a **${userRole}** (age ${userAge}). I'm here to listen to whatever you're experiencing during your workday and search for the most suitable, age-appropriate relief.
+I see you're logged in as a **${role}** (age ${age}). I'm here to listen to whatever you're experiencing during your workday and search for the most suitable, age-appropriate relief.
 
 Whether your lower back is stiff from sitting, your eyes burn from screen glare, or deadline stress is creeping up, tell me what you're feeling right now!`,
     source: 'rule_engine'
-  };
+  });
+
+  const defaultGreeting = makeDefaultGreeting(userName, userAge, userRole);
+  const storageKey = `vybe_chat_messages_${userId}`;
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     try {
-      const saved = localStorage.getItem('vybe_chat_messages');
+      const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
@@ -66,6 +70,21 @@ Whether your lower back is stiff from sitting, your eyes burn from screen glare,
     } catch {}
     return [defaultGreeting];
   });
+
+  // Sync conversation whenever the logged-in user changes
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(`vybe_chat_messages_${userId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMessages(parsed);
+          return;
+        }
+      }
+    } catch {}
+    setMessages([makeDefaultGreeting(userName, userAge, userRole)]);
+  }, [userId, userName, userAge, userRole]);
 
   const [input, setInput] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
@@ -89,9 +108,9 @@ Whether your lower back is stiff from sitting, your eyes burn from screen glare,
   useEffect(() => {
     scrollToBottom();
     try {
-      localStorage.setItem('vybe_chat_messages', JSON.stringify(messages));
+      localStorage.setItem(storageKey, JSON.stringify(messages));
     } catch {}
-  }, [messages]);
+  }, [messages, storageKey]);
 
   const handleSend = async (textToSend?: string) => {
     const query = (textToSend || input).trim();
@@ -208,9 +227,9 @@ Whether your lower back is stiff from sitting, your eyes burn from screen glare,
         <div className="flex items-center gap-2">
           <button
             onClick={() => {
-              setMessages([defaultGreeting]);
+              setMessages([makeDefaultGreeting(userName, userAge, userRole)]);
               try {
-                localStorage.removeItem('vybe_chat_messages');
+                localStorage.removeItem(storageKey);
               } catch {}
             }}
             title="Reset conversation"

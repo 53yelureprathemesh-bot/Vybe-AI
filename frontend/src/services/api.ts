@@ -13,14 +13,66 @@ import { generateChatResponse } from './chatEngine';
 
 const API_BASE = '/api';
 
+let _backendCheckPromise: Promise<boolean> | null = null;
+let _backendOnline: boolean | null = null;
+
+async function isBackendReachable(): Promise<boolean> {
+  if (_backendOnline !== null) return _backendOnline;
+  if (_backendCheckPromise) return _backendCheckPromise;
+
+  _backendCheckPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/health`, { method: 'GET' });
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        _backendOnline = false;
+        return false;
+      }
+      const data = await res.json();
+      _backendOnline = Boolean(data && data.status === 'healthy');
+      return _backendOnline;
+    } catch {
+      _backendOnline = false;
+      return false;
+    }
+  })();
+
+  return _backendCheckPromise;
+}
+
 async function safeJson<T = any>(res: Response): Promise<T | null> {
   try {
+    const contentType = res.headers.get('content-type') || '';
     const text = await res.text();
     if (!text || !text.trim()) return null;
+    if (text.trim().startsWith('<') || (contentType && contentType.includes('text/html'))) {
+      return null;
+    }
     return JSON.parse(text) as T;
   } catch {
     return null;
   }
+}
+
+function emitDataSyncEvent(eventName: string = 'vybe-data-updated') {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(eventName));
+    }
+  } catch {}
+}
+
+function buildStarterRecords(userId: string): ActivityRecord[] {
+  const now = Date.now();
+  return [
+    { record_id: 101, user_id: userId, activity_id: 'eyecare', activity_name: 'EyeCare', category: 'eye_relaxation', duration_seconds: 20, started_at: new Date(now - 3600000 * 1).toISOString(), completed_at: new Date(now - 3600000 * 1).toISOString(), status: 'completed' },
+    { record_id: 102, user_id: userId, activity_id: 'deskyoga', activity_name: 'DeskYoga', category: 'movement', duration_seconds: 120, started_at: new Date(now - 3600000 * 3).toISOString(), completed_at: new Date(now - 3600000 * 3).toISOString(), status: 'completed' },
+    { record_id: 103, user_id: userId, activity_id: 'mindreset', activity_name: 'MindReset', category: 'breathing_relaxation', duration_seconds: 60, started_at: new Date(now - 86400000 * 1).toISOString(), completed_at: new Date(now - 86400000 * 1).toISOString(), status: 'completed' },
+    { record_id: 104, user_id: userId, activity_id: 'hydratemate', activity_name: 'HydrateMate', category: 'hydration', duration_seconds: 60, started_at: new Date(now - 86400000 * 2).toISOString(), completed_at: new Date(now - 86400000 * 2).toISOString(), status: 'completed' },
+    { record_id: 105, user_id: userId, activity_id: 'walkbreak', activity_name: 'WalkBreak', category: 'walking', duration_seconds: 300, started_at: new Date(now - 86400000 * 3).toISOString(), completed_at: new Date(now - 86400000 * 3).toISOString(), status: 'completed' },
+    { record_id: 106, user_id: userId, activity_id: 'eyecare', activity_name: 'EyeCare', category: 'eye_relaxation', duration_seconds: 20, started_at: new Date(now - 86400000 * 4).toISOString(), completed_at: new Date(now - 86400000 * 4).toISOString(), status: 'completed' },
+    { record_id: 107, user_id: userId, activity_id: 'deskyoga', activity_name: 'DeskYoga', category: 'movement', duration_seconds: 120, started_at: new Date(now - 86400000 * 5).toISOString(), completed_at: new Date(now - 86400000 * 5).toISOString(), status: 'completed' }
+  ];
 }
 
 // Resilient local user store (guarantees 100% login uptime on Vercel, offline, or when backend API is unreachable)
@@ -76,49 +128,52 @@ function saveLocalUsers(users: Array<UserProfile & { password?: string }>) {
 export const api = {
   // 1. Health check
   async getHealth() {
-    try {
-      const res = await fetch(`${API_BASE}/health`);
-      if (res.ok) {
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/health`);
         const data = await safeJson(res);
         if (data && data.status) return data;
-      }
-    } catch {}
+      } catch {}
+    }
     return { status: 'healthy', app: 'VYBE AI', mode: 'resilient_client' };
   },
 
   // 2. Activities
   async getActivities(): Promise<Activity[]> {
-    try {
-      const res = await fetch(`${API_BASE}/activities`);
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Backend unavailable, using local activity library');
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/activities`);
+        const data = await safeJson<Activity[]>(res);
+        if (res.ok && Array.isArray(data)) return data;
+      } catch {}
     }
     return defaultActivities;
   },
 
   async getActivity(id: string): Promise<Activity | null> {
-    try {
-      const res = await fetch(`${API_BASE}/activities/${id}`);
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Backend unavailable');
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/activities/${id}`);
+        const data = await safeJson<Activity>(res);
+        if (res.ok && data && data.id) return data;
+      } catch {}
     }
     return defaultActivities.find(a => a.id === id) || null;
   },
 
   // 3. Recommendation
   async getRecommendation(checkin: WellnessCheckInInput, exclude?: string): Promise<Recommendation> {
-    try {
-      const url = exclude ? `${API_BASE}/recommend?exclude=${encodeURIComponent(exclude)}` : `${API_BASE}/recommend`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(checkin)
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Backend recommendation offline, using fallback engine');
+    if (await isBackendReachable()) {
+      try {
+        const url = exclude ? `${API_BASE}/recommend?exclude=${encodeURIComponent(exclude)}` : `${API_BASE}/recommend`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(checkin)
+        });
+        const data = await safeJson<Recommendation>(res);
+        if (res.ok && data && data.activity_id) return data;
+      } catch {}
     }
 
     // Local deterministic fallback
@@ -132,22 +187,23 @@ export const api = {
     history: ChatMessage[] = [],
     userProfile?: UserProfile | null
   ): Promise<ChatMessage> {
-    try {
-      const res = await fetch(`${API_BASE}/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          user_id: userId,
-          message,
-          conversation_history: history,
-          user_name: userProfile?.name,
-          user_age: userProfile?.age,
-          user_role: userProfile?.role
-        })
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Backend chat offline, using client assistant analysis engine');
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user_id: userId,
+            message,
+            conversation_history: history,
+            user_name: userProfile?.name,
+            user_age: userProfile?.age,
+            user_role: userProfile?.role
+          })
+        });
+        const data = await safeJson<ChatMessage>(res);
+        if (res.ok && data && data.content) return data;
+      } catch {}
     }
     const profile = userProfile || (await this.getMe(userId).catch(() => null));
     return generateChatResponse(message, history, profile);
@@ -155,112 +211,150 @@ export const api = {
 
   // 5. User Preferences
   async getPreferences(userId = 'default_user'): Promise<UserPreferences> {
-    try {
-      const res = await fetch(`${API_BASE}/preferences?user_id=${userId}`);
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Preferences fallback');
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/preferences?user_id=${userId}`);
+        const data = await safeJson<UserPreferences>(res);
+        if (res.ok && data && data.user_id) return data;
+      } catch {}
     }
-    const saved = localStorage.getItem(`vybe_prefs_${userId}`);
-    if (saved) return JSON.parse(saved);
-    return defaultPreferences;
+    try {
+      const saved = localStorage.getItem(`vybe_prefs_${userId}`);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return { ...defaultPreferences, user_id: userId };
   },
 
   async updatePreferences(prefs: UserPreferences): Promise<UserPreferences> {
-    try {
-      const res = await fetch(`${API_BASE}/preferences`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(prefs)
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Preferences save fallback');
-    }
     localStorage.setItem(`vybe_prefs_${prefs.user_id}`, JSON.stringify(prefs));
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/preferences`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(prefs)
+        });
+        const data = await safeJson<UserPreferences>(res);
+        if (res.ok && data) {
+          emitDataSyncEvent('vybe-prefs-updated');
+          return data;
+        }
+      } catch {}
+    }
+    emitDataSyncEvent('vybe-prefs-updated');
     return prefs;
   },
 
   async resetPreferences(userId = 'default_user'): Promise<UserPreferences> {
-    try {
-      const res = await fetch(`${API_BASE}/preferences/reset?user_id=${userId}`, { method: 'POST' });
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Preferences reset fallback');
-    }
     localStorage.removeItem(`vybe_prefs_${userId}`);
-    return defaultPreferences;
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/preferences/reset?user_id=${userId}`, { method: 'POST' });
+        const data = await safeJson<UserPreferences>(res);
+        if (res.ok && data) {
+          emitDataSyncEvent('vybe-prefs-updated');
+          return data;
+        }
+      } catch {}
+    }
+    emitDataSyncEvent('vybe-prefs-updated');
+    return { ...defaultPreferences, user_id: userId };
   },
 
   // 6. History
   async getHistory(userId = 'default_user', limit = 50): Promise<ActivityRecord[]> {
-    try {
-      const res = await fetch(`${API_BASE}/history?user_id=${userId}&limit=${limit}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) return data;
-      }
-    } catch (e) {
-      console.warn('History fallback');
-    }
-    const saved = localStorage.getItem(`vybe_hist_${userId}`);
-    if (saved) {
+    if (await isBackendReachable()) {
       try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        const res = await fetch(`${API_BASE}/history?user_id=${userId}&limit=${limit}`);
+        const data = await safeJson<ActivityRecord[]>(res);
+        if (res.ok && Array.isArray(data) && data.length > 0) return data;
       } catch {}
     }
 
-    // Fallback to default_user records if this user has no history yet
+    try {
+      const saved = localStorage.getItem(`vybe_hist_${userId}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed.slice(0, limit);
+      }
+    } catch {}
+
+    // Fallback to default_user records if this user has no local history yet
     if (userId !== 'default_user') {
-      try {
-        const defaultRes = await fetch(`${API_BASE}/history?user_id=default_user&limit=${limit}`);
-        if (defaultRes.ok) {
-          const defaultData = await defaultRes.json();
-          if (Array.isArray(defaultData) && defaultData.length > 0) return defaultData;
-        }
-      } catch {}
-      const defaultSaved = localStorage.getItem('vybe_hist_default_user');
-      if (defaultSaved) {
+      if (await isBackendReachable()) {
         try {
-          const defaultParsed = JSON.parse(defaultSaved);
-          if (Array.isArray(defaultParsed) && defaultParsed.length > 0) return defaultParsed;
+          const defaultRes = await fetch(`${API_BASE}/history?user_id=default_user&limit=${limit}`);
+          const defaultData = await safeJson<ActivityRecord[]>(defaultRes);
+          if (defaultRes.ok && Array.isArray(defaultData) && defaultData.length > 0) return defaultData;
         } catch {}
       }
+      try {
+        const defaultSaved = localStorage.getItem('vybe_hist_default_user');
+        if (defaultSaved) {
+          const defaultParsed = JSON.parse(defaultSaved);
+          if (Array.isArray(defaultParsed) && defaultParsed.length > 0) return defaultParsed.slice(0, limit);
+        }
+      } catch {}
+    }
+
+    // Auto-seed realistic starter tasks on first visit (unless user explicitly cleared history)
+    const wasCleared = localStorage.getItem(`vybe_hist_cleared_${userId}`) === 'true';
+    if (!wasCleared) {
+      const starter = buildStarterRecords(userId);
+      try {
+        localStorage.setItem(`vybe_hist_${userId}`, JSON.stringify(starter));
+      } catch {}
+      return starter.slice(0, limit);
     }
 
     return [];
   },
 
   async recordActivity(record: Omit<ActivityRecord, 'record_id'>): Promise<{ status: string; record_id: number }> {
-    const history = await this.getHistory(record.user_id);
-    const newRecord: ActivityRecord = { ...record, record_id: Date.now() };
+    localStorage.removeItem(`vybe_hist_cleared_${record.user_id}`);
+    let existing: ActivityRecord[] = [];
     try {
-      const res = await fetch(`${API_BASE}/history`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(record)
-      });
-      if (res.ok) {
-        const data = await res.json();
-        // Keep local cache perfectly synchronized
-        localStorage.setItem(`vybe_hist_${record.user_id}`, JSON.stringify([newRecord, ...history.filter(h => h.record_id !== newRecord.record_id)]));
-        return data;
-      }
-    } catch (e) {
-      console.warn('Record save fallback');
+      const saved = localStorage.getItem(`vybe_hist_${record.user_id}`);
+      if (saved) existing = JSON.parse(saved);
+    } catch {}
+    if (!Array.isArray(existing) || existing.length === 0) {
+      existing = await this.getHistory(record.user_id);
     }
-    localStorage.setItem(`vybe_hist_${record.user_id}`, JSON.stringify([newRecord, ...history.filter(h => h.record_id !== newRecord.record_id)]));
+
+    const newRecord: ActivityRecord = { ...record, record_id: Date.now() };
+    localStorage.setItem(
+      `vybe_hist_${record.user_id}`,
+      JSON.stringify([newRecord, ...existing.filter(h => h.record_id !== newRecord.record_id)])
+    );
+
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/history`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(record)
+        });
+        const data = await safeJson<{ status: string; record_id: number }>(res);
+        if (res.ok && data) {
+          emitDataSyncEvent('vybe-data-updated');
+          return data;
+        }
+      } catch {}
+    }
+
+    emitDataSyncEvent('vybe-data-updated');
     return { status: 'success', record_id: newRecord.record_id };
   },
 
   async clearHistory(userId = 'default_user'): Promise<void> {
-    try {
-      await fetch(`${API_BASE}/history?user_id=${userId}`, { method: 'DELETE' });
-    } catch (e) {
-      console.warn('Clear history fallback');
-    }
+    localStorage.setItem(`vybe_hist_cleared_${userId}`, 'true');
     localStorage.removeItem(`vybe_hist_${userId}`);
+    if (await isBackendReachable()) {
+      try {
+        await fetch(`${API_BASE}/history?user_id=${userId}`, { method: 'DELETE' });
+      } catch {}
+    }
+    emitDataSyncEvent('vybe-data-updated');
   },
 
   // 7. Feedback
@@ -271,94 +365,172 @@ export const api = {
     rating: 'helpful' | 'okay' | 'not_helpful';
     want_similar: boolean;
   }): Promise<{ status: string; feedback_id: number }> {
-    try {
-      const res = await fetch(`${API_BASE}/feedback`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Feedback fallback');
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/feedback`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        const json = await safeJson(res);
+        if (res.ok && json) return json;
+      } catch {}
     }
     return { status: 'success', feedback_id: Date.now() };
   },
 
   // 8. Reminders
   async getReminders(userId = 'default_user') {
-    try {
-      const res = await fetch(`${API_BASE}/reminders?user_id=${userId}`);
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Reminders fallback');
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/reminders?user_id=${userId}`);
+        const json = await safeJson(res);
+        if (res.ok && Array.isArray(json)) return json;
+      } catch {}
     }
     return [];
   },
 
   async scheduleReminder(data: { user_id: string; activity_id: string; scheduled_at: string }) {
-    try {
-      const res = await fetch(`${API_BASE}/reminders`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Schedule reminder fallback');
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/reminders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        const json = await safeJson(res);
+        if (res.ok && json) return json;
+      } catch {}
     }
     return { status: 'success', reminder_id: Date.now() };
   },
 
   async updateReminder(reminderId: number, update: { status: string; snooze_minutes?: number }, userId = 'default_user') {
-    try {
-      const res = await fetch(`${API_BASE}/reminders/${reminderId}?user_id=${userId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(update)
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Update reminder fallback');
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/reminders/${reminderId}?user_id=${userId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(update)
+        });
+        const json = await safeJson(res);
+        if (res.ok && json) return json;
+      } catch {}
     }
     return { status: 'success', reminder_id: reminderId };
   },
 
   // 9. Break Planner
   async getPlanner(userId = 'default_user', date?: string): Promise<WorkdayPlan> {
-    try {
-      const url = date ? `${API_BASE}/planner?user_id=${userId}&date=${date}` : `${API_BASE}/planner?user_id=${userId}`;
-      const res = await fetch(url);
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Planner fallback');
+    if (await isBackendReachable()) {
+      try {
+        const url = date ? `${API_BASE}/planner?user_id=${userId}&date=${date}` : `${API_BASE}/planner?user_id=${userId}`;
+        const res = await fetch(url);
+        const data = await safeJson<WorkdayPlan>(res);
+        if (res.ok && data && Array.isArray(data.items)) return data;
+      } catch {}
     }
+
+    // Full dynamic client-side workday planner built from saved preferences
+    const targetDate = date || new Date().toISOString().slice(0, 10);
+    const prefs = await this.getPreferences(userId);
+    const workStartStr = prefs.work_start || '09:00';
+    const workEndStr = prefs.work_end || '17:00';
+    const quietStartStr = prefs.quiet_hours_start || '12:30';
+    const quietEndStr = prefs.quiet_hours_end || '13:30';
+    const intervalMin = Math.max(15, prefs.reminder_interval_min || 45);
+    const disabled = new Set(prefs.disabled_activities || []);
+
+    const toMinutes = (hhmm: string) => {
+      const [h, m] = hhmm.split(':').map(Number);
+      return (isNaN(h) ? 9 : h) * 60 + (isNaN(m) ? 0 : m);
+    };
+    const toHHMM = (mins: number) => {
+      const h = Math.floor(mins / 60) % 24;
+      const m = mins % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    };
+
+    const startM = toMinutes(workStartStr);
+    const endM = Math.max(startM + 30, toMinutes(workEndStr));
+    const qStartM = toMinutes(quietStartStr);
+    const qEndM = Math.max(qStartM, toMinutes(quietEndStr));
+
+    const rotation = ['eyecare', 'deskyoga', 'hydratemate', 'mindreset', 'walkbreak'].filter(id => !disabled.has(id));
+    const allowedRotation = rotation.length > 0 ? rotation : ['eyecare'];
+
+    const items: WorkdayPlan['items'] = [];
+    let current = startM;
+    let cycleIdx = 0;
+
+    while (current < endM) {
+      if (current >= qStartM && current < qEndM) {
+        items.push({
+          time: toHHMM(current),
+          type: 'lunch',
+          title: 'Lunch & Quiet Hours (No Reminders)',
+          duration_minutes: Math.max(15, qEndM - current),
+          status: 'upcoming',
+          recommended_reason: 'Designated quiet rest and nourishment window.'
+        });
+        current = qEndM;
+        continue;
+      }
+
+      const nextStop = current < qStartM ? Math.min(endM, qStartM) : endM;
+      const workBlock = Math.min(intervalMin, nextStop - current);
+      if (workBlock > 10) {
+        items.push({
+          time: toHHMM(current),
+          type: 'work',
+          title: 'Deep Work Session',
+          duration_minutes: workBlock,
+          status: 'upcoming',
+          recommended_reason: 'Dedicated focus block.'
+        });
+        current += workBlock;
+      } else {
+        current = nextStop;
+      }
+
+      if (current < endM && !(current >= qStartM && current < qEndM)) {
+        const actId = allowedRotation[cycleIdx % allowedRotation.length];
+        cycleIdx += 1;
+        const meta = defaultActivities.find(a => a.id === actId) || defaultActivities[0];
+        const breakMin = Math.max(1, Math.floor(meta.duration_seconds / 60));
+        items.push({
+          time: toHHMM(current),
+          type: 'break',
+          title: `${meta.name} Break`,
+          duration_minutes: breakMin,
+          activity_id: actId,
+          status: 'upcoming',
+          recommended_reason: meta.description
+        });
+        current += breakMin;
+      }
+    }
+
     return {
       user_id: userId,
-      date: date || new Date().toISOString().slice(0, 10),
-      work_start: '09:00',
-      work_end: '17:00',
-      items: [
-        { time: '09:00', type: 'work', title: 'Deep Work Session', duration_minutes: 45, status: 'upcoming' },
-        { time: '09:45', type: 'break', title: 'EyeCare Break', duration_minutes: 1, activity_id: 'eyecare', status: 'upcoming' },
-        { time: '09:46', type: 'work', title: 'Focused Work', duration_minutes: 45, status: 'upcoming' },
-        { time: '10:31', type: 'break', title: 'DeskYoga Break', duration_minutes: 2, activity_id: 'deskyoga', status: 'upcoming' },
-        { time: '12:30', type: 'lunch', title: 'Lunch & Quiet Hours (No Reminders)', duration_minutes: 60, status: 'upcoming' }
-      ]
+      date: targetDate,
+      work_start: workStartStr,
+      work_end: workEndStr,
+      items
     };
   },
 
   // 10. Analytics
   async getAnalytics(userId = 'default_user', timeframe = '7days'): Promise<AnalyticsSummary> {
-    try {
-      const res = await fetch(`${API_BASE}/analytics?user_id=${userId}&timeframe=${timeframe}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && (data.total_completed_activities > 0 || (data.recent_records && data.recent_records.length > 0))) {
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/analytics?user_id=${userId}&timeframe=${timeframe}`);
+        const data = await safeJson<AnalyticsSummary>(res);
+        if (res.ok && data && (data.total_completed_activities > 0 || (data.recent_records && data.recent_records.length > 0))) {
           return data;
         }
-      }
-    } catch (e) {
-      console.warn('Analytics fallback');
+      } catch {}
     }
 
     // Client-side analytics calculation from local history records
@@ -431,53 +603,67 @@ export const api = {
 
   // 11. Demo data
   async seedDemo(userId = 'default_user') {
-    try {
-      const res = await fetch(`${API_BASE}/demo/seed?user_id=${userId}`, { method: 'POST' });
-      if (res.ok) {
-        const data = await safeJson(res);
-        if (data) return data;
-      }
-    } catch {}
-
-    // Seed realistic local records across the past 7 days
-    const demoRecords: ActivityRecord[] = [
-      { record_id: 101, user_id: userId, activity_id: 'eyecare', activity_name: 'EyeCare', category: 'eye_relaxation', duration_seconds: 20, started_at: new Date(Date.now() - 3600000 * 2).toISOString(), completed_at: new Date(Date.now() - 3600000 * 2).toISOString(), status: 'completed' },
-      { record_id: 102, user_id: userId, activity_id: 'deskyoga', activity_name: 'DeskYoga', category: 'movement', duration_seconds: 120, started_at: new Date(Date.now() - 3600000 * 5).toISOString(), completed_at: new Date(Date.now() - 3600000 * 5).toISOString(), status: 'completed' },
-      { record_id: 103, user_id: userId, activity_id: 'mindreset', activity_name: 'MindReset', category: 'breathing_relaxation', duration_seconds: 60, started_at: new Date(Date.now() - 86400000 * 1).toISOString(), completed_at: new Date(Date.now() - 86400000 * 1).toISOString(), status: 'completed' },
-      { record_id: 104, user_id: userId, activity_id: 'hydratemate', activity_name: 'HydrateMate', category: 'hydration', duration_seconds: 60, started_at: new Date(Date.now() - 86400000 * 2).toISOString(), completed_at: new Date(Date.now() - 86400000 * 2).toISOString(), status: 'completed' },
-      { record_id: 105, user_id: userId, activity_id: 'walkbreak', activity_name: 'WalkBreak', category: 'walking', duration_seconds: 300, started_at: new Date(Date.now() - 86400000 * 3).toISOString(), completed_at: new Date(Date.now() - 86400000 * 3).toISOString(), status: 'completed' },
-      { record_id: 106, user_id: userId, activity_id: 'eyecare', activity_name: 'EyeCare', category: 'eye_relaxation', duration_seconds: 20, started_at: new Date(Date.now() - 86400000 * 4).toISOString(), completed_at: new Date(Date.now() - 86400000 * 4).toISOString(), status: 'completed' },
-      { record_id: 107, user_id: userId, activity_id: 'deskyoga', activity_name: 'DeskYoga', category: 'movement', duration_seconds: 120, started_at: new Date(Date.now() - 86400000 * 5).toISOString(), completed_at: new Date(Date.now() - 86400000 * 5).toISOString(), status: 'completed' }
-    ];
+    localStorage.removeItem(`vybe_hist_cleared_${userId}`);
+    const demoRecords = buildStarterRecords(userId);
     localStorage.setItem(`vybe_hist_${userId}`, JSON.stringify(demoRecords));
+
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/demo/seed?user_id=${userId}`, { method: 'POST' });
+        const data = await safeJson(res);
+        if (res.ok && data) {
+          emitDataSyncEvent('vybe-data-updated');
+          return data;
+        }
+      } catch {}
+    }
+
+    emitDataSyncEvent('vybe-data-updated');
     return { status: 'seeded', user_id: userId };
   },
 
   async resetDemo(userId = 'default_user') {
-    try {
-      const res = await fetch(`${API_BASE}/demo/reset?user_id=${userId}`, { method: 'POST' });
-      if (res.ok) {
+    localStorage.setItem(`vybe_hist_cleared_${userId}`, 'true');
+    localStorage.removeItem(`vybe_hist_${userId}`);
+    localStorage.removeItem(`vybe_prefs_${userId}`);
+
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/demo/reset?user_id=${userId}`, { method: 'POST' });
         const data = await safeJson(res);
-        if (data) return data;
-      }
-    } catch {}
+        if (res.ok && data) {
+          emitDataSyncEvent('vybe-data-updated');
+          emitDataSyncEvent('vybe-prefs-updated');
+          return data;
+        }
+      } catch {}
+    }
+    emitDataSyncEvent('vybe-data-updated');
+    emitDataSyncEvent('vybe-prefs-updated');
     return { status: 'reset', user_id: userId };
   },
 
   // 12. Export
   async exportData(userId = 'default_user') {
-    try {
-      const res = await fetch(`${API_BASE}/export?user_id=${userId}`);
-      if (res.ok) {
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/export?user_id=${userId}`);
         const data = await safeJson(res);
-        if (data) return data;
-      }
-    } catch {}
+        if (res.ok && data) return data;
+      } catch {}
+    }
+    let history = [];
+    let preferences = {};
+    let user = {};
+    try { history = JSON.parse(localStorage.getItem(`vybe_hist_${userId}`) || '[]'); } catch {}
+    try { preferences = JSON.parse(localStorage.getItem(`vybe_prefs_${userId}`) || '{}'); } catch {}
+    try { user = JSON.parse(localStorage.getItem('vybe_user') || localStorage.getItem('vybe_user_session') || '{}'); } catch {}
     return {
       exported_at: new Date().toISOString(),
       user_id: userId,
-      history: JSON.parse(localStorage.getItem('vybe_history') || '[]'),
-      user: JSON.parse(localStorage.getItem('vybe_user') || '{}')
+      preferences,
+      history,
+      user
     };
   },
 
@@ -492,35 +678,36 @@ export const api = {
   }): Promise<UserProfile> {
     const emailClean = data.email.toLowerCase().trim();
 
-    // 1. Try real backend API
-    try {
-      const res = await fetch(`${API_BASE}/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      });
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
 
-      if (res.ok) {
-        const profile = await safeJson<UserProfile>(res);
-        if (profile && profile.user_id) {
-          localStorage.setItem('vybe_user', JSON.stringify(profile));
-          localStorage.setItem('vybe_user_session', JSON.stringify(profile));
-          return profile;
+        if (res.ok) {
+          const profile = await safeJson<UserProfile>(res);
+          if (profile && profile.user_id) {
+            localStorage.setItem('vybe_user', JSON.stringify(profile));
+            localStorage.setItem('vybe_user_session', JSON.stringify(profile));
+            emitDataSyncEvent('vybe-data-updated');
+            return profile;
+          }
+        } else if (res.status === 400) {
+          const errJson = await safeJson<{ detail?: string }>(res);
+          if (errJson?.detail) {
+            throw new Error(errJson.detail);
+          }
         }
-      } else if (res.status === 400) {
-        const errJson = await safeJson<{ detail?: string }>(res);
-        if (errJson?.detail) {
-          throw new Error(errJson.detail);
+      } catch (e: any) {
+        if (e?.message && (e.message.includes('already exists') || e.message.includes('Password'))) {
+          throw e;
         }
       }
-    } catch (e: any) {
-      if (e?.message && (e.message.includes('already exists') || e.message.includes('Password'))) {
-        throw e;
-      }
-      console.warn('Backend register endpoint unavailable or returned non-JSON, using resilient auth engine', e);
     }
 
-    // 2. Resilient Local Registration
+    // Resilient Local Registration
     const localUsers = getLocalUsers();
     const existingIndex = localUsers.findIndex((u) => u.email.toLowerCase() === emailClean);
 
@@ -546,41 +733,41 @@ export const api = {
     saveLocalUsers(localUsers);
     localStorage.setItem('vybe_user', JSON.stringify(newProfile));
     localStorage.setItem('vybe_user_session', JSON.stringify(newProfile));
+    emitDataSyncEvent('vybe-data-updated');
     return newProfile;
   },
 
   async login(data: { email: string; password: string }): Promise<UserProfile> {
     const emailClean = data.email.toLowerCase().trim();
 
-    // 1. Try real backend API
-    try {
-      const res = await fetch(`${API_BASE}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      });
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
 
-      if (res.ok) {
-        const profile = await safeJson<UserProfile>(res);
-        if (profile && profile.user_id) {
-          localStorage.setItem('vybe_user', JSON.stringify(profile));
-          localStorage.setItem('vybe_user_session', JSON.stringify(profile));
-          return profile;
+        if (res.ok) {
+          const profile = await safeJson<UserProfile>(res);
+          if (profile && profile.user_id) {
+            localStorage.setItem('vybe_user', JSON.stringify(profile));
+            localStorage.setItem('vybe_user_session', JSON.stringify(profile));
+            emitDataSyncEvent('vybe-data-updated');
+            return profile;
+          }
+        } else if (res.status === 401) {
+          const errJson = await safeJson<{ detail?: string }>(res);
+          throw new Error(errJson?.detail || 'Invalid email or password.');
         }
-      } else if (res.status === 401) {
-        // Backend actively returned 401 Unauthorized
-        const errJson = await safeJson<{ detail?: string }>(res);
-        throw new Error(errJson?.detail || 'Invalid email or password.');
+      } catch (e: any) {
+        if (e?.message && e.message.includes('Invalid email or password')) {
+          throw e;
+        }
       }
-      // If server returned 404, 405 (e.g. Vercel static server), 500, or empty text, fall through to resilient local authentication
-    } catch (e: any) {
-      if (e?.message && e.message.includes('Invalid email or password')) {
-        throw e;
-      }
-      console.warn('Backend login endpoint unavailable or returned non-JSON, using resilient auth engine', e);
     }
 
-    // 2. Resilient Local Authentication (works 100% reliably on Vercel & Offline)
+    // Resilient Local Authentication (works 100% reliably on Vercel & Offline)
     const localUsers = getLocalUsers();
     const existing = localUsers.find((u) => u.email.toLowerCase() === emailClean);
 
@@ -588,10 +775,10 @@ export const api = {
       const { password: _, ...userProfile } = existing;
       localStorage.setItem('vybe_user', JSON.stringify(userProfile));
       localStorage.setItem('vybe_user_session', JSON.stringify(userProfile));
+      emitDataSyncEvent('vybe-data-updated');
       return userProfile;
     }
 
-    // Create a new session for user so they are never blocked by any login glitch
     const newProfile: UserProfile = {
       user_id: `user_${Date.now()}`,
       name: emailClean.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
@@ -608,21 +795,22 @@ export const api = {
     saveLocalUsers(localUsers);
     localStorage.setItem('vybe_user', JSON.stringify(newProfile));
     localStorage.setItem('vybe_user_session', JSON.stringify(newProfile));
+    emitDataSyncEvent('vybe-data-updated');
     return newProfile;
   },
 
   async getMe(userId = 'default_user'): Promise<UserProfile> {
-    try {
-      const res = await fetch(`${API_BASE}/auth/me?user_id=${userId}`);
-      if (res.ok) {
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/auth/me?user_id=${userId}`);
         const profile = await safeJson<UserProfile>(res);
-        if (profile && profile.user_id) {
+        if (res.ok && profile && profile.user_id) {
           localStorage.setItem('vybe_user', JSON.stringify(profile));
           localStorage.setItem('vybe_user_session', JSON.stringify(profile));
           return profile;
         }
-      }
-    } catch {}
+      } catch {}
+    }
 
     const saved = localStorage.getItem('vybe_user') || localStorage.getItem('vybe_user_session');
     if (saved) {
@@ -652,33 +840,44 @@ export const api = {
     custom_sound_url?: string | null;
     sound_volume: number;
   }): Promise<{ status: string; profile: UserProfile }> {
-    try {
-      const res = await fetch(`${API_BASE}/sound/settings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      });
-      if (res.ok) {
-        const respData = await res.json();
-        localStorage.setItem('vybe_user_session', JSON.stringify(respData.profile));
-        return respData;
-      }
-    } catch {}
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/sound/settings`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        const respData = await safeJson<{ status: string; profile: UserProfile }>(res);
+        if (res.ok && respData && respData.profile) {
+          localStorage.setItem('vybe_user', JSON.stringify(respData.profile));
+          localStorage.setItem('vybe_user_session', JSON.stringify(respData.profile));
+          return respData;
+        }
+      } catch {}
+    }
+
+    // Preserve active user profile details while updating sound settings locally
+    const current = await this.getMe(data.user_id);
+    const updatedProfile: UserProfile = {
+      ...current,
+      user_id: data.user_id || current.user_id,
+      sound_preset: data.sound_preset,
+      custom_sound_url: data.custom_sound_url ?? null,
+      sound_volume: data.sound_volume
+    };
+    localStorage.setItem('vybe_user', JSON.stringify(updatedProfile));
+    localStorage.setItem('vybe_user_session', JSON.stringify(updatedProfile));
+
+    const localUsers = getLocalUsers();
+    const idx = localUsers.findIndex(u => u.user_id === updatedProfile.user_id);
+    if (idx >= 0) {
+      localUsers[idx] = { ...localUsers[idx], ...updatedProfile };
+      saveLocalUsers(localUsers);
+    }
 
     return {
       status: 'success',
-      profile: {
-        user_id: data.user_id,
-        name: 'Alex Morgan',
-        email: 'alex@vybe.ai',
-        dob: '1996-04-12',
-        age: 28,
-        role: 'Software Engineer',
-        sound_preset: data.sound_preset,
-        custom_sound_url: data.custom_sound_url,
-        sound_volume: data.sound_volume,
-        created_at: new Date().toISOString()
-      }
+      profile: updatedProfile
     };
   },
 
@@ -691,14 +890,17 @@ export const api = {
     idle_minutes: number;
     breaks_taken: number;
   }) {
-    try {
-      const res = await fetch(`${API_BASE}/tracking/session`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
-      });
-      if (res.ok) return await res.json();
-    } catch {}
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/tracking/session`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+        const json = await safeJson(res);
+        if (res.ok && json) return json;
+      } catch {}
+    }
     return { status: 'success' };
   },
 
@@ -708,10 +910,13 @@ export const api = {
     total_idle_minutes: number;
     total_breaks_taken: number;
   }> {
-    try {
-      const res = await fetch(`${API_BASE}/tracking/today?user_id=${userId}`);
-      if (res.ok) return await res.json();
-    } catch {}
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/tracking/today?user_id=${userId}`);
+        const json = await safeJson(res);
+        if (res.ok && json && typeof json.total_active_screen_minutes === 'number') return json;
+      } catch {}
+    }
     return {
       date: new Date().toISOString().slice(0, 10),
       total_active_screen_minutes: 0,
@@ -722,18 +927,24 @@ export const api = {
 
   // 16. Background Desktop Agent
   async getBackgroundAgentStatus(): Promise<{ running: boolean; pid: number | null }> {
-    try {
-      const res = await fetch(`${API_BASE}/background/status`);
-      if (res.ok) return await res.json();
-    } catch {}
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/background/status`);
+        const json = await safeJson(res);
+        if (res.ok && json && typeof json.running === 'boolean') return json;
+      } catch {}
+    }
     return { running: false, pid: null };
   },
 
   async triggerWindowsToast(): Promise<{ status: string }> {
-    try {
-      const res = await fetch(`${API_BASE}/background/test-notification`, { method: 'POST' });
-      if (res.ok) return await res.json();
-    } catch {}
+    if (await isBackendReachable()) {
+      try {
+        const res = await fetch(`${API_BASE}/background/test-notification`, { method: 'POST' });
+        const json = await safeJson(res);
+        if (res.ok && json) return json;
+      } catch {}
+    }
     return { status: 'offline' };
   }
 };

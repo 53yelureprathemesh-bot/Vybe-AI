@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Activity, UserPreferences } from '../types';
+import { Activity, UserPreferences, UserProfile } from '../types';
 import {
   Sparkles,
   Play,
@@ -17,22 +17,27 @@ import {
 import { api, defaultActivities } from '../services/api';
 
 interface RelaxationZoneViewProps {
+  user?: UserProfile;
   onStartActivity: (activityId: string) => void;
 }
 
-export const RelaxationZoneView: React.FC<RelaxationZoneViewProps> = ({ onStartActivity }) => {
+export const RelaxationZoneView: React.FC<RelaxationZoneViewProps> = ({ user, onStartActivity }) => {
+  const userId = user?.user_id || 'default_user';
   const [activities, setActivities] = useState<Activity[]>(defaultActivities);
   const [prefs, setPrefs] = useState<UserPreferences | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
   useEffect(() => {
     loadData();
-  }, []);
+    const onPrefsUpdated = () => loadData();
+    window.addEventListener('vybe-prefs-updated', onPrefsUpdated);
+    return () => window.removeEventListener('vybe-prefs-updated', onPrefsUpdated);
+  }, [userId]);
 
   const loadData = async () => {
     const [acts, userPrefs] = await Promise.all([
       api.getActivities(),
-      api.getPreferences('default_user')
+      api.getPreferences(userId)
     ]);
     setActivities(acts);
     setPrefs(userPrefs);

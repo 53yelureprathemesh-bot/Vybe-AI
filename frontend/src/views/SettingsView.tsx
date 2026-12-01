@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { UserPreferences } from '../types';
+import { UserPreferences, UserProfile } from '../types';
 import {
   User,
   Bell,
@@ -14,15 +14,22 @@ import {
   Bot
 } from 'lucide-react';
 import { api, defaultActivities } from '../services/api';
+import { screenTracker } from '../services/screenTracker';
 
-export const SettingsView: React.FC = () => {
+interface SettingsViewProps {
+  user?: UserProfile;
+  onDataChanged?: () => void;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({ user, onDataChanged }) => {
+  const userId = user?.user_id || 'default_user';
   const [prefs, setPrefs] = useState<UserPreferences | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
   const [exportData, setExportData] = useState<any | null>(null);
 
   // Form fields
-  const [displayName, setDisplayName] = useState<string>('Alex Morgan');
+  const [displayName, setDisplayName] = useState<string>(user?.name || 'Alex Morgan');
   const [timezone, setTimezone] = useState<string>('Local');
   const [theme, setTheme] = useState<string>('light');
   const [enableReminders, setEnableReminders] = useState<boolean>(true);
@@ -36,14 +43,17 @@ export const SettingsView: React.FC = () => {
 
   useEffect(() => {
     loadSettings();
-  }, []);
+    const onPrefsUpdated = () => loadSettings();
+    window.addEventListener('vybe-prefs-updated', onPrefsUpdated);
+    return () => window.removeEventListener('vybe-prefs-updated', onPrefsUpdated);
+  }, [userId]);
 
   const loadSettings = async () => {
     setLoading(true);
     try {
-      const data = await api.getPreferences('default_user');
+      const data = await api.getPreferences(userId);
       setPrefs(data);
-      setDisplayName(data.display_name || 'Alex Morgan');
+      setDisplayName(data.display_name && data.display_name !== 'Alex Morgan' ? data.display_name : (user?.name || 'Alex Morgan'));
       setTimezone(data.timezone || 'Local');
       setTheme(data.theme || 'light');
       setEnableReminders(data.enable_reminders ?? true);
@@ -66,6 +76,7 @@ export const SettingsView: React.FC = () => {
     if (!prefs) return;
     const updated: UserPreferences = {
       ...prefs,
+      user_id: userId,
       display_name: displayName,
       timezone,
       theme,
@@ -79,8 +90,10 @@ export const SettingsView: React.FC = () => {
       disabled_activities: disabledActivities
     };
     await api.updatePreferences(updated);
+    screenTracker.setThreshold(intervalMin);
     setPrefs(updated);
     setSaveSuccess(true);
+    onDataChanged?.();
     setTimeout(() => setSaveSuccess(false), 3000);
   };
 
@@ -94,12 +107,14 @@ export const SettingsView: React.FC = () => {
 
   const handleResetPreferences = async () => {
     if (!window.confirm('Reset all preferences to defaults?')) return;
-    const res = await api.resetPreferences('default_user');
+    const res = await api.resetPreferences(userId);
     setPrefs(res);
-    setDisplayName(res.display_name);
+    setDisplayName(user?.name || res.display_name);
     setEnableAI(res.enable_ai);
     setDisabledActivities([]);
+    screenTracker.setThreshold(res.reminder_interval_min || 45);
     setSaveSuccess(true);
+    onDataChanged?.();
     setTimeout(() => setSaveSuccess(false), 3000);
   };
 
@@ -110,12 +125,13 @@ export const SettingsView: React.FC = () => {
       )
     )
       return;
-    await api.clearHistory('default_user');
+    await api.clearHistory(userId);
+    onDataChanged?.();
     alert('Activity history deleted successfully.');
   };
 
   const handleExportData = async () => {
-    const data = await api.exportData('default_user');
+    const data = await api.exportData(userId);
     setExportData(data);
     const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(data, null, 2));
     const downloadAnchor = document.createElement('a');

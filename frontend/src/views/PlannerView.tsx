@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { WorkdayPlan, PlanItem, UserPreferences } from '../types';
+import { WorkdayPlan, PlanItem, UserPreferences, UserProfile } from '../types';
 import {
   CalendarClock,
   Play,
@@ -16,10 +16,12 @@ import {
 import { api } from '../services/api';
 
 interface PlannerViewProps {
+  user?: UserProfile;
   onStartActivity: (activityId: string) => void;
 }
 
-export const PlannerView: React.FC<PlannerViewProps> = ({ onStartActivity }) => {
+export const PlannerView: React.FC<PlannerViewProps> = ({ user, onStartActivity }) => {
+  const userId = user?.user_id || 'default_user';
   const [plan, setPlan] = useState<WorkdayPlan | null>(null);
   const [prefs, setPrefs] = useState<UserPreferences | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -34,14 +36,17 @@ export const PlannerView: React.FC<PlannerViewProps> = ({ onStartActivity }) => 
 
   useEffect(() => {
     loadPlannerAndPrefs();
-  }, []);
+    const onPrefsUpdated = () => loadPlannerAndPrefs();
+    window.addEventListener('vybe-prefs-updated', onPrefsUpdated);
+    return () => window.removeEventListener('vybe-prefs-updated', onPrefsUpdated);
+  }, [userId]);
 
   const loadPlannerAndPrefs = async () => {
     setLoading(true);
     try {
       const [userPrefs, userPlan] = await Promise.all([
-        api.getPreferences('default_user'),
-        api.getPlanner('default_user')
+        api.getPreferences(userId),
+        api.getPlanner(userId)
       ]);
       setPrefs(userPrefs);
       setWorkStart(userPrefs.work_start || '09:00');
@@ -62,6 +67,7 @@ export const PlannerView: React.FC<PlannerViewProps> = ({ onStartActivity }) => 
     if (!prefs) return;
     const updated = {
       ...prefs,
+      user_id: userId,
       work_start: workStart,
       work_end: workEnd,
       quiet_hours_start: quietStart,
@@ -74,7 +80,7 @@ export const PlannerView: React.FC<PlannerViewProps> = ({ onStartActivity }) => 
     setTimeout(() => setSaveSuccess(false), 3000);
 
     // Refresh plan
-    const newPlan = await api.getPlanner('default_user');
+    const newPlan = await api.getPlanner(userId);
     setPlan(newPlan);
   };
 
